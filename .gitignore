@@ -1,4 +1,5 @@
 build/
 .gradle/
 *.apk
+!dist/KioskLauncher.apk
 local.properties
