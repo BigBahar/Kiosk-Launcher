@@ -48,7 +48,7 @@ def show(a, res, text):
 
 def cmd_status(a):
     r = ctl(a, "status")
-    show(a, r, lambda r: f"version {r['version']} ({r['versionCode']})\nexit code set: {r['codeSet']}\nauto update: {r['autoUpdate']}\nupdate url: {r['updateUrl'] or '-'}\nupdate: {r['updateNote'] or '-'}\nmissing apps: {', '.join(r['missing']) or 'none'}")
+    show(a, r, lambda r: f"version {r['version']} ({r['versionCode']})\nrecents/gestures blocked: {r['lockdown']}\nexit code set: {r['codeSet']}\nauto update: {r['autoUpdate']}\nupdate url: {r['updateUrl'] or '-'}\nupdate: {r['updateNote'] or '-'}\nmissing apps: {', '.join(r['missing']) or 'none'}")
 def cmd_apps(a):
     r = ctl(a, "apps")
     show(a, r, lambda r: "\n".join(f"{x['slot']:16} {x['app'] or 'MISSING'}" for x in r["apps"]))
@@ -94,6 +94,13 @@ def cmd_release(a):
     show(a, res, lambda r: f"wrote {a.out}/update.json for {name} ({code})" + (f"\nset on tablet: kioskctl set-update-url {r['update_url']}" if r["update_url"] else ""))
 def cmd_leave(a):
     r = ctl(a, "leave"); show(a, r, lambda r: "kiosk released until the app is opened again")
+def cmd_lockdown(a):
+    if a.state == "off":
+        r = ctl(a, "lockdown-off"); return show(a, r, lambda r: "lock-down removed (the app is no longer Device Owner)")
+    out = adb(["shell", "dpm", "set-device-owner", f"{PKG}/.AdminReceiver"], a.serial, check=False)
+    if "Success" not in out: die("could not become Device Owner: " + out.strip() + "\nThe tablet must have no Google/Samsung accounts and no other device owner; remove the accounts or factory reset, then retry.")
+    adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial)
+    show(a, {"ok": True, "lockdown": True}, lambda r: "lock-down on: recents, notifications and gestures are blocked while the Kiosk is the home screen")
 def cmd_open(a):
     adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial); show(a, {"ok": True}, lambda r: "opened")
 
@@ -121,6 +128,7 @@ def main():
     add("install", cmd_install, "Install the APK on the tablet and make it the home app", "kioskctl install -s emulator-5554", (["--apk"], {}))
     add("release", cmd_release, "Build and write kiosk.apk + update.json for the update server", "kioskctl release --out ./dist --base-url http://192.168.1.5:8080/", (["--out"], {"required": True}), (["--base-url"], {}))
     add("leave", cmd_leave, "Same as entering the exit code on the tablet: stop being the home app until opened again", "kioskctl leave --code 1234")
+    add("lockdown", cmd_lockdown, "Block recents, notification shade and gestures. 'on' makes the app Device Owner (one time, needs a tablet with no accounts); 'off' needs --code", "kioskctl lockdown on", (["state"], {"choices": ["on", "off"]}))
     add("open", cmd_open, "Bring the launcher to the front", "kioskctl open")
     a = p.parse_args(); a.f(a)
 

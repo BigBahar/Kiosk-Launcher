@@ -100,10 +100,7 @@ class HomeActivity : Activity() {
     @Deprecated("Back is disabled: this is the home screen")
     override fun onBackPressed() { if (overlay != null && store.codeSet) closeOverlay() }
 
-    private fun lock() {
-        val am = getSystemService(ActivityManager::class.java)
-        try { if (am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE && getSystemService(android.app.admin.DevicePolicyManager::class.java).isLockTaskPermitted(packageName)) startLockTask() } catch (_: Exception) {}
-    }
+    private fun lock() = Lockdown.start(this)
 
     // ------------------------------------------------------------------ home screen
     private fun build() {
@@ -296,6 +293,7 @@ class HomeActivity : Activity() {
                 Thread { val r = Updater.check(this, store, install = store.autoUpdate); ui.post { toast(r.note); showSettings() } }.start()
             },
             row("Apps on the home screen", "Edit") { showSlots() },
+            row("Block recents and gestures", if (Lockdown.active(this)) "On" else "Off", if (Lockdown.active(this)) "Recents, notifications and gestures are blocked" else "Needs one-time setup from a computer: kioskctl lockdown") { toast(if (Lockdown.active(this)) "Lock-down is on" else "Run: kioskctl lockdown (see README)") },
             row("Change exit code", "Change") { askNewCode(forced = false) },
             button("Back") { showInfo() }
         ))
@@ -391,7 +389,7 @@ class HomeActivity : Activity() {
     /** Correct code: stop interrupting until the app is opened again. */
     private fun exitKiosk() {
         store.released = true
-        try { stopLockTask() } catch (_: Exception) {}
+        Lockdown.release(this)
         closeOverlay()
         forwardHome()
         finish()

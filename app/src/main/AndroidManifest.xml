@@ -34,6 +34,10 @@
         </activity>
 
         <!-- Command line / adb channel. Read-only "status" is open; everything else needs the code. -->
+        <receiver android:name=".AdminReceiver" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
         <receiver android:name=".CtlReceiver" android:exported="true" />
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
         <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />

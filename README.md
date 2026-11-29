@@ -16,9 +16,12 @@ Press Home, choose **Kiosk** and **Always**. On first open it asks you to choose
 - Settings and the unlock pad ask for the code. 5 wrong tries lock the keypad for 30 s, doubling each further round.
   The code is stored only as a salted PBKDF2 hash.
 - To leave: tap 5 times within 2 seconds on an empty spot (nothing on screen hints at it) and enter the code. The tablet's normal launcher then takes over, and the Kiosk stays out of the way until you open its icon again.
-- Back is disabled. For **true** lock-down (blocking the notification shade, recents and gestures) Android needs the
-  app to be Device Owner or Samsung Knox managed: `adb shell dpm set-device-owner com.bigbahar.kiosklauncher/.AdminReceiver`
-  is not wired yet; without it this is a launcher, not a hard lock.
+- Back is disabled. **Recents (the app switcher), the notification shade and gestures** can only be blocked by Android when the app is
+  Device Owner. One time, from a computer with the tablet on adb: `kioskctl lockdown on`
+  (needs a tablet with no Google/Samsung account signed in, or a factory reset first). After that the app keeps itself in lock-task
+  mode: the grid apps still open, Home returns to the Kiosk, Recents and the shade do nothing. Entering the exit code releases it;
+  opening the icon again re-applies it. `kioskctl lockdown off --code <code>` gives Device Owner up completely.
+  Without it the app is only a launcher and Recents still works.
 
 ## Updates
 The app checks by itself when the home screen opens and every 6 hours, then installs without asking where Android allows it.

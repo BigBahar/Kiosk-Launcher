@@ -42,7 +42,7 @@ class CtlReceiver : BroadcastReceiver() {
             "status" -> {
                 val resolved = Catalog.resolve(ctx, s)
                 r.put("version", Updater.installedName(ctx)).put("versionCode", Updater.installedCode(ctx))
-                    .put("codeSet", s.codeSet).put("released", s.released).put("autoUpdate", s.autoUpdate).put("updateUrl", s.updateUrl)
+                    .put("lockdown", Lockdown.active(ctx)).put("codeSet", s.codeSet).put("released", s.released).put("autoUpdate", s.autoUpdate).put("updateUrl", s.updateUrl)
                     .put("latest", s.latestName).put("updateNote", s.updateNote).put("lastCheck", s.lastCheck)
                     .put("missing", JSONArray(resolved.filter { it.info == null }.map { it.slot.id }))
             }
@@ -59,6 +59,7 @@ class CtlReceiver : BroadcastReceiver() {
                 s.setCode(n)
             }
             "leave" -> s.released = true
+            "lockdown-off" -> Lockdown.remove(ctx)
             "set-update-url" -> s.updateUrl = i.getStringExtra("url") ?: ""
             "auto-update" -> s.autoUpdate = i.getBooleanExtra("on", true)
             "assign" -> s.setOverride(i.getStringExtra("slot") ?: return err("missing --es slot"), i.getStringExtra("app") ?: return err("missing --es app"))
