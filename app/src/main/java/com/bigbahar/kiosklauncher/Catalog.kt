@@ -53,7 +53,7 @@ object Catalog {
     fun installed(ctx: Context): List<LauncherActivityInfo> {
         val la = ctx.getSystemService(LauncherApps::class.java)
         val um = ctx.getSystemService(UserManager::class.java)
-        return um.userProfiles.flatMap { la.getActivityList(null, it) }
+        return um.userProfiles.flatMap { runCatching { la.getActivityList(null, it) }.getOrDefault(emptyList()) }
             .filter { it.componentName.packageName != ctx.packageName }
     }
 

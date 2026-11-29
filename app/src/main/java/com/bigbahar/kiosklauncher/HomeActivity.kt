@@ -42,7 +42,6 @@ class HomeActivity : Activity() {
         super.onCreate(b)
         store = Store(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
         root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
         root.addView(WallpaperView(this), MATCH_PARENT, MATCH_PARENT)
         pages = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -56,6 +55,7 @@ class HomeActivity : Activity() {
         }
         root.addView(info, FrameLayout.LayoutParams(dpi(40f), dpi(40f), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dpi(24f) })
         setContentView(root)
+        runCatching { WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = false }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, w ->
             val i = w.getInsets(WindowInsetsCompat.Type.systemBars())
             insetTop = i.top; insetBottom = i.bottom
@@ -64,14 +64,15 @@ class HomeActivity : Activity() {
             dots.requestLayout(); info.requestLayout(); build()
             WindowInsetsCompat.CONSUMED
         }
-        Updater.schedule(this)
+        runCatching { Updater.schedule(this) }
     }
 
     override fun onResume() {
         super.onResume()
         build()
         lock()
-        if (!store.codeSet) askNewCode(forced = true)
+        val crash = java.io.File(filesDir, "crash.txt")
+        if (crash.exists()) showCrash(crash) else if (!store.codeSet) askNewCode(forced = true)
         // Look for an update when the home screen opens, at most once an hour.
         if (store.autoUpdate && System.currentTimeMillis() - store.lastCheck > 3_600_000L)
             Thread { Updater.check(this, store, install = true) }.start()
@@ -121,6 +122,12 @@ class HomeActivity : Activity() {
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
+
+    private fun showCrash(f: java.io.File) {
+        val t = TextView(this).apply { text = f.readText(); setTextColor(ink); textSize = 10f; typeface = Typeface.MONOSPACE }
+        val sv = ScrollView(this).apply { addView(t); layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, minOf(resources.displayMetrics.heightPixels * 55 / 100, dpi(380f))) }
+        openOverlay(column(title("Kiosk crashed last time"), sv, button("Done") { f.delete(); closeOverlay(); if (!store.codeSet) askNewCode(forced = true) }))
+    }
 
     // ------------------------------------------------------------------ cards
     private fun openOverlay(content: View) {

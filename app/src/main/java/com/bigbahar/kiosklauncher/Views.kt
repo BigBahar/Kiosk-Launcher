@@ -106,7 +106,7 @@ class AppCell(c: Context, label: String, private val res: Resolved?, textColor: 
         super.onMeasure(wm, hm)
         val h = MeasureSpec.getSize(hm); val w = MeasureSpec.getSize(wm)
         val s = min(h * 0.46f, context.dp(72f)).toInt().coerceAtMost((w * 0.7f).toInt())
-        (getChildAt(0) as? ImageView)?.layoutParams = LayoutParams(s, s)
+        (getChildAt(0) as? ImageView)?.let { if (it.layoutParams?.width != s) it.layoutParams = LayoutParams(s, s) }
         super.onMeasure(wm, hm)
     }
     override fun onTouchEvent(e: MotionEvent): Boolean {
