@@ -13,9 +13,9 @@ Press Home, choose **Kiosk** and **Always**. On first open it asks you to choose
 ## How it behaves
 - Icons come from the apps really installed (work-profile apps included). Slots are matched by package, then by name.
   A slot with no app stays as a dimmed placeholder. Settings → Apps on the home screen → Pick fixes any wrong or missing one.
-- Settings and Exit Kiosk ask for the code. 5 wrong tries lock the keypad for 30 s, doubling each further round.
+- Settings and the unlock pad ask for the code. 5 wrong tries lock the keypad for 30 s, doubling each further round.
   The code is stored only as a salted PBKDF2 hash.
-- Exit Kiosk opens Android's default-home chooser so you can pick another launcher.
+- To leave: tap 5 times within 2 seconds on an empty spot (nothing on screen hints at it) and enter the code. The tablet's normal launcher then takes over, and the Kiosk stays out of the way until you open its icon again.
 - Back is disabled. For **true** lock-down (blocking the notification shade, recents and gestures) Android needs the
   app to be Device Owner or Samsung Knox managed: `adb shell dpm set-device-owner com.bigbahar.kiosklauncher/.AdminReceiver`
   is not wired yet; without it this is a launcher, not a hard lock.
@@ -32,7 +32,7 @@ Bump `versionCode` in `app/build.gradle.kts` for each release. Updates must be s
 
 ## Command line for AI agents: `cli/kioskctl`
 `status`, `apps`, `installed`, `set-code`, `assign`, `unassign`, `set-update-url`, `auto-update`, `check-update`,
-`build`, `install`, `release`, `open`. `--json` for JSON, `--help` on each. Changing commands need `--code`
+`build`, `install`, `release`, `leave`, `open`. `--json` for JSON, `--help` on each. Changing commands need `--code`
 (or `KIOSK_CODE`). It talks to the app over adb; use `-s <serial>` when several devices are connected.
 
 ## Build

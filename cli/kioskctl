@@ -92,6 +92,8 @@ def cmd_release(a):
     json.dump(m, open(os.path.join(a.out, "update.json"), "w"), indent=2)
     res = {"ok": True, "out": a.out, "manifest": m, "update_url": (a.base_url.rstrip("/") + "/update.json") if a.base_url else None}
     show(a, res, lambda r: f"wrote {a.out}/update.json for {name} ({code})" + (f"\nset on tablet: kioskctl set-update-url {r['update_url']}" if r["update_url"] else ""))
+def cmd_leave(a):
+    r = ctl(a, "leave"); show(a, r, lambda r: "kiosk released until the app is opened again")
 def cmd_open(a):
     adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial); show(a, {"ok": True}, lambda r: "opened")
 
@@ -118,6 +120,7 @@ def main():
     add("build", cmd_build, "Build the APK", "kioskctl build")
     add("install", cmd_install, "Install the APK on the tablet and make it the home app", "kioskctl install -s emulator-5554", (["--apk"], {}))
     add("release", cmd_release, "Build and write kiosk.apk + update.json for the update server", "kioskctl release --out ./dist --base-url http://192.168.1.5:8080/", (["--out"], {"required": True}), (["--base-url"], {}))
+    add("leave", cmd_leave, "Same as entering the exit code on the tablet: stop being the home app until opened again", "kioskctl leave --code 1234")
     add("open", cmd_open, "Bring the launcher to the front", "kioskctl open")
     a = p.parse_args(); a.f(a)
 

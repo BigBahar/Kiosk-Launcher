@@ -50,6 +50,11 @@ class Store(ctx: Context) {
         return k.encoded.joinToString("") { "%02x".format(it) }
     }
 
+    /** True after the owner entered the code: the launcher stays out of the way until its icon is opened. */
+    var released: Boolean
+        get() = p.getBoolean("released", false)
+        set(v) = p.edit().putBoolean("released", v).apply()
+
     // ---- app slot overrides: slot id -> "component|userSerial"
     fun overrides(): Map<String, String> {
         val o = JSONObject(p.getString("overrides", "{}")!!)

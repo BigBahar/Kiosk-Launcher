@@ -2,7 +2,13 @@ package com.bigbahar.kiosklauncher
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.view.MotionEvent
 import android.content.pm.LauncherApps
 import android.graphics.Color
 import android.graphics.Typeface
@@ -41,6 +47,9 @@ class HomeActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         store = Store(this)
+        val fromHomeButton = intent.hasCategory(Intent.CATEGORY_HOME)
+        if (!fromHomeButton) store.released = false          // opened from its own icon: take over again
+        if (fromHomeButton && store.released) { forwardHome(); finish(); return }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
         root.addView(WallpaperView(this), MATCH_PARENT, MATCH_PARENT)
@@ -69,10 +78,11 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
         build()
         lock()
         val crash = java.io.File(filesDir, "crash.txt")
-        if (crash.exists()) showCrash(crash) else if (!store.codeSet) askNewCode(forced = true)
+        if (crash.exists()) showCrash(crash) else if (!store.codeSet) askNewCode(forced = true) else requestHome()
         // Look for an update when the home screen opens, at most once an hour.
         if (store.autoUpdate && System.currentTimeMillis() - store.lastCheck > 3_600_000L)
             Thread { Updater.check(this, store, install = true) }.start()
@@ -80,7 +90,11 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
-        if (i.action == Intent.ACTION_MAIN) { closeOverlay(); scroll.snap(0) }
+        setIntent(i)
+        if (i.hasCategory(Intent.CATEGORY_HOME)) {
+            if (store.released) { forwardHome(); finish(); return }
+            closeOverlay(); scroll.snap(0)
+        } else { store.released = false; askedRole = false; requestHome() }
     }
 
     @Deprecated("Back is disabled: this is the home screen")
@@ -192,7 +206,6 @@ class HomeActivity : Activity() {
         openOverlay(column(
             title("Kiosk"), divider(),
             row("Settings", "View") { gate("Settings") { showSettings() } }, 
-            row("Exit Kiosk", "View") { gate("Exit Kiosk") { exitKiosk() } },
             row("Support", "View") { showText("Support", "Need help or a change? Ask whoever set up this tablet. Apps, the exit code and updates can be changed from Settings with the code.") },
             row("Open source", "View") { showText("Open source", "This launcher is built on the Android platform and AndroidX Core (Apache License 2.0). Nothing else is bundled.") },
             divider(),
@@ -262,7 +275,7 @@ class HomeActivity : Activity() {
         keypad("Choose an exit code", "4 to 8 digits. Only you should know it.", cancellable = !forced, back = { showSettings() }) { first ->
             keypad("Repeat the code", "Enter it once more", cancellable = false, back = {}) { second ->
                 if (first != second) "Codes differ. Start again" .also { ui.post { askNewCode(forced) } }
-                else { store.setCode(first); toast("Exit code saved"); closeOverlay(); null }
+                else { store.setCode(first); toast("Exit code saved. To unlock later, tap 5 times within 2 seconds on an empty spot"); closeOverlay(); requestHome(); null }
             }
             null
         }
@@ -313,11 +326,74 @@ class HomeActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ leaving
+    private var askedRole = false
+    private val taps = ArrayDeque<Long>()
+    private var downEmpty = false; private var downX = 0f; private var downY = 0f
+
+    /** Five taps on an empty spot within two seconds bring up the code pad. Nothing on screen hints at it. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (overlay == null && store.codeSet) when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downEmpty = !clickableAt(root, e.rawX.toInt(), e.rawY.toInt()); downX = e.rawX; downY = e.rawY }
+            MotionEvent.ACTION_UP -> if (downEmpty && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) < dp(24f)) {
+                val now = System.currentTimeMillis()
+                taps.addLast(now)
+                while (taps.isNotEmpty() && now - taps.first() > 2000) taps.removeFirst()
+                if (taps.size >= 5) { taps.clear(); showExitPad() }
+            }
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    private fun clickableAt(v: View, x: Int, y: Int): Boolean {
+        if (v.visibility != View.VISIBLE) return false
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        if (x < loc[0] || x >= loc[0] + v.width || y < loc[1] || y >= loc[1] + v.height) return false
+        if (v is ViewGroup) for (i in v.childCount - 1 downTo 0) if (clickableAt(v.getChildAt(i), x, y)) return true
+        return v.isClickable
+    }
+
+    private fun showExitPad() {
+        keypad("Unlock", "Enter your code", cancellable = true, back = { closeOverlay() }) { code ->
+            when (val a = store.tryCode(code)) {
+                is Store.Attempt.Ok -> { exitKiosk(); null }
+                is Store.Attempt.Bad -> "Wrong code"
+                is Store.Attempt.Locked -> "Too many tries. Wait ${a.ms / 1000 + 1} s"
+            }
+        }
+    }
+
+    /** Ask Android to make this the home app (one system dialog, only when it is not already). */
+    private fun requestHome() {
+        if (askedRole || store.released || !store.codeSet) return
+        askedRole = true
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val rm = getSystemService(RoleManager::class.java)
+                if (rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME))
+                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 7)
+            }
+        } catch (_: Exception) {}
+    }
+
+    /** Hand the screen to the tablet's normal launcher. */
+    private fun forwardHome() {
+        val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val others = packageManager.queryIntentActivities(q, PackageManager.MATCH_ALL).map { it.activityInfo }
+            .filter { it.packageName != packageName }
+            .sortedBy { if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 1 }
+        try {
+            val t = others.firstOrNull()
+            if (t != null) startActivity(Intent(q).setComponent(ComponentName(t.packageName, t.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            else startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {}
+    }
+
+    /** Correct code: stop interrupting until the app is opened again. */
     private fun exitKiosk() {
+        store.released = true
         try { stopLockTask() } catch (_: Exception) {}
         closeOverlay()
-        toast("Kiosk off. Choose another home app")
-        try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        forwardHome()
+        finish()
     }
 }

@@ -27,4 +27,36 @@ class HomeTest {
         assertTrue(s.tryCode("0000") is Store.Attempt.Locked)
         assertTrue(s.tryCode("4821") is Store.Attempt.Locked)
     }
+
+    private fun texts(v: View, out: MutableList<String> = mutableListOf()): List<String> {
+        if (v is android.widget.TextView) out.add(v.text.toString())
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) texts(v.getChildAt(i), out)
+        return out
+    }
+    private fun tap(a: android.app.Activity, x: Float, y: Float, t: Long) {
+        for (act in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val e = android.view.MotionEvent.obtain(t, t, act, x, y, 0)
+            a.dispatchTouchEvent(e); e.recycle()
+        }
+    }
+    @Test fun fiveQuickTapsShowCodePad() {
+        Store(RuntimeEnvironment.getApplication()).setCode("4821")
+        val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
+        val root = a.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 2560, 1600)
+        repeat(4) { tap(a, 960f, 1200f, 100L * it) }
+        assertFalse(texts(root).contains("Unlock"))
+        tap(a, 960f, 1200f, 500)
+        assertTrue(texts(root).contains("Unlock"))
+    }
+    @Test fun slowTapsDoNotShowCodePad() {
+        Store(RuntimeEnvironment.getApplication()).setCode("4821")
+        val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
+        val root = a.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 2560, 1600)
+        repeat(5) { tap(a, 960f, 1200f, 1000L * it); Thread.sleep(1000) }
+        assertFalse(texts(root).contains("Unlock"))
+    }
 }
