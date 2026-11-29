@@ -50,6 +50,20 @@ object Catalog {
     )
     val allSlots: List<Slot> get() = pages.flatMap { it.filterNotNull() }
 
+    /** The fixed pages plus the owner's own apps, which take the first empty places (never the device-name cell) or a new page. */
+    fun layout(store: Store): List<List<Slot?>> {
+        val pg = pages.map { it.toMutableList() }.toMutableList()
+        for (c in store.customs()) {
+            var done = false
+            loop@ for (i in pg.indices) for (j in pg[i].indices) if (pg[i][j] == null && !(i == 0 && j == 15)) {
+                pg[i][j] = Slot(c.id, c.label); done = true; break@loop
+            }
+            if (!done) pg.add(MutableList<Slot?>(16) { null }.also { it[0] = Slot(c.id, c.label) })
+        }
+        return pg
+    }
+    fun slots(store: Store): List<Slot> = layout(store).flatMap { it.filterNotNull() }
+
     fun installed(ctx: Context): List<LauncherActivityInfo> {
         val la = ctx.getSystemService(LauncherApps::class.java)
         val um = ctx.getSystemService(UserManager::class.java)
@@ -61,9 +75,9 @@ object Catalog {
     fun encode(ctx: Context, i: LauncherActivityInfo) = i.componentName.flattenToString() + "|" + serial(ctx, i.user)
 
     fun resolve(ctx: Context, store: Store, all: List<LauncherActivityInfo> = installed(ctx)): List<Resolved> {
-        val ov = store.overrides()
+        val ov = store.overrides() + store.customs().associate { it.id to it.app }
         val me = Process.myUserHandle()
-        return allSlots.map { s ->
+        return slots(store).map { s ->
             val chosen = ov[s.id]?.let { v ->
                 val (c, u) = v.split("|").let { it[0] to it.getOrNull(1)?.toLongOrNull() }
                 val cn = ComponentName.unflattenFromString(c)

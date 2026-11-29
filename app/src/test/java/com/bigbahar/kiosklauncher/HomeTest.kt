@@ -19,6 +19,16 @@ class HomeTest {
         root.layout(0, 0, 2560, 1600)
         assertTrue(Store(a).codeSet.not())
     }
+    @Test fun addedAppsFillEmptyPlacesThenNewPages() {
+        val s = Store(RuntimeEnvironment.getApplication())
+        repeat(12) { s.addCustom("App$it", "a.b/.C$it|0") }
+        val l = Catalog.layout(s)
+        assertEquals(3, l.size)
+        assertNull(l[0][15])
+        assertEquals(12, l.flatten().filterNotNull().count { it.id.startsWith("my") })
+        s.removeCustom(s.customs()[0].id); s.removeCustom(s.customs()[0].id)
+        assertEquals(2, Catalog.layout(s).size)
+    }
     @Test fun codeLockout() {
         val s = Store(RuntimeEnvironment.getApplication())
         s.setCode("4821")

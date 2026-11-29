@@ -61,6 +61,10 @@ def cmd_set_code(a):
     r = ctl(a, "set-code", new=new); show(a, r, lambda r: "exit code changed")
 def cmd_assign(a):
     r = ctl(a, "assign", slot=a.slot, app=a.component); show(a, r, lambda r: f"{a.slot} -> {a.component}")
+def cmd_add_app(a):
+    r = ctl(a, "add-app", app=a.component, **({"label": a.label} if a.label else {})); show(a, r, lambda r: f"added {a.component} to the home screen")
+def cmd_remove_app(a):
+    r = ctl(a, "remove-app", slot=a.slot); show(a, r, lambda r: f"removed {a.slot} (ids are listed by 'apps')")
 def cmd_unassign(a):
     r = ctl(a, "unassign", slot=a.slot); show(a, r, lambda r: f"{a.slot} back to automatic")
 def cmd_set_update_url(a):
@@ -120,6 +124,8 @@ def main():
     add("installed", cmd_installed, "All launchable apps on the tablet with their component names", "kioskctl installed --code 1234")
     add("set-code", cmd_set_code, "Set or change the exit code (4-8 digits). First time needs no --code", "kioskctl set-code 4821 --code 1234", (["new"], {}))
     add("assign", cmd_assign, "Pin a place to a specific app (component as shown by 'installed')", "kioskctl assign canva com.canva.editor/.MainActivity --code 1234", (["slot"], {}), (["component"], {}))
+    add("add-app", cmd_add_app, "Add your own app to the home screen (component as shown by 'installed')", "kioskctl add-app com.whatsapp/.Main --label WhatsApp --code 1234", (["component"], {}), (["--label"], {}))
+    add("remove-app", cmd_remove_app, "Remove an app you added (slot id as shown by 'apps', starts with my)", "kioskctl remove-app my1a2b3c4d --code 1234", (["slot"], {}))
     add("unassign", cmd_unassign, "Return a place to automatic matching", "kioskctl unassign canva --code 1234", (["slot"], {}))
     add("set-update-url", cmd_set_update_url, "Where the app looks for update.json", "kioskctl set-update-url http://192.168.1.5:8080/update.json --code 1234", (["url"], {}))
     add("auto-update", cmd_auto_update, "Turn automatic updating on or off", "kioskctl auto-update on --code 1234", (["state"], {"choices": ["on", "off"]}))

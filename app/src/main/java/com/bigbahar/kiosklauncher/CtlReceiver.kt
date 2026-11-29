@@ -2,6 +2,7 @@ package com.bigbahar.kiosklauncher
 
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import org.json.JSONArray
@@ -63,6 +64,13 @@ class CtlReceiver : BroadcastReceiver() {
             "set-update-url" -> s.updateUrl = i.getStringExtra("url") ?: ""
             "auto-update" -> s.autoUpdate = i.getBooleanExtra("on", true)
             "assign" -> s.setOverride(i.getStringExtra("slot") ?: return err("missing --es slot"), i.getStringExtra("app") ?: return err("missing --es app"))
+            "add-app" -> {
+                val app = i.getStringExtra("app") ?: return err("missing --es app")
+                val cn = ComponentName.unflattenFromString(app.substringBefore("|")) ?: return err("bad component")
+                val label = i.getStringExtra("label") ?: Catalog.installed(ctx).firstOrNull { it.componentName == cn }?.label?.toString() ?: return err("app not installed")
+                s.addCustom(label, app)
+            }
+            "remove-app" -> s.removeCustom(i.getStringExtra("slot") ?: return err("missing --es slot"))
             "unassign" -> s.setOverride(i.getStringExtra("slot") ?: return err("missing --es slot"), null)
             "check-update", "install-update" -> {
                 val x = Updater.check(ctx, s, install = cmd == "install-update")

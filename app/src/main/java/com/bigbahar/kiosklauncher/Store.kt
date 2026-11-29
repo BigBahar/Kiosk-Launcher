@@ -1,6 +1,7 @@
 package com.bigbahar.kiosklauncher
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -64,6 +65,22 @@ class Store(ctx: Context) {
         val o = JSONObject(p.getString("overrides", "{}")!!)
         if (value == null) o.remove(slot) else o.put(slot, value)
         p.edit().putString("overrides", o.toString()).apply()
+    }
+
+    // ---- apps the owner added: id, label, "component|userSerial"
+    class Custom(val id: String, val label: String, val app: String)
+    fun customs(): List<Custom> {
+        val a = JSONArray(p.getString("customs", "[]")!!)
+        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Custom(o.getString("id"), o.getString("label"), o.getString("app")) } }
+    }
+    fun addCustom(label: String, app: String) {
+        val a = JSONArray(p.getString("customs", "[]")!!)
+        a.put(JSONObject().put("id", "my" + java.util.UUID.randomUUID().toString().take(8)).put("label", label).put("app", app))
+        p.edit().putString("customs", a.toString()).apply()
+    }
+    fun removeCustom(id: String) {
+        val keep = customs().filter { it.id != id }
+        p.edit().putString("customs", JSONArray(keep.map { JSONObject().put("id", it.id).put("label", it.label).put("app", it.app) }).toString()).apply()
     }
 
     // ---- updates

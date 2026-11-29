@@ -106,7 +106,8 @@ class HomeActivity : Activity() {
     private fun build() {
         val res = Catalog.resolve(this, store).associateBy { it.slot.id }
         pages.removeAllViews()
-        Catalog.pages.forEachIndexed { pi, slots ->
+        val layout = Catalog.layout(store)
+        layout.forEachIndexed { pi, slots ->
             val g = GridPage(this).apply { padTop = insetTop + dpi(12f); padBottom = insetBottom + dpi(64f) }
             for (s in slots) {
                 val r = s?.let { res[it.id] }
@@ -118,7 +119,7 @@ class HomeActivity : Activity() {
             pages.addView(g, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels.coerceAtLeast(root.width), MATCH_PARENT))
         }
         scroll.post { for (i in 0 until pages.childCount) pages.getChildAt(i).layoutParams.width = scroll.width; pages.requestLayout() }
-        dots.count = Catalog.pages.size; dots.current = scroll.page
+        dots.count = layout.size; dots.current = scroll.page
     }
 
     private fun deviceLabel(): View = TextView(this).apply {
@@ -302,10 +303,27 @@ class HomeActivity : Activity() {
     private fun showSlots() {
         val res = Catalog.resolve(this, store)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(row("Add your own app", "Add", "Put any installed app on the home screen") { addApp() })
         res.forEach { r ->
-            list.addView(row(r.slot.label, "Pick", r.info?.label?.toString() ?: "Not found") { pickApp(r.slot) })
+            if (store.customs().any { it.id == r.slot.id })
+                list.addView(row(r.slot.label, "Remove", r.info?.label?.toString() ?: "Not installed") { store.removeCustom(r.slot.id); build(); showSlots() })
+            else list.addView(row(r.slot.label, "Pick", r.info?.label?.toString() ?: "Not found") { pickApp(r.slot) })
         }
-        openOverlay(column(title("Apps"), note("Tap Pick to choose which installed app fills a place."), scrolled(list), button("Back") { showSettings() }))
+        openOverlay(column(title("Apps"), note("Add your own apps, or tap Pick to choose which installed app fills a place."), scrolled(list), button("Back") { showSettings() }))
+    }
+
+    private fun addApp() {
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Catalog.installed(this).sortedBy { it.label.toString().lowercase() }.forEach { a ->
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(8f), 0, dpi(8f)); isClickable = true
+                contentDescription = a.label.toString()
+                addView(ImageView(context).apply { setImageDrawable(a.getBadgedIcon(0)) }, LinearLayout.LayoutParams(dpi(36f), dpi(36f)))
+                addView(TextView(context).apply { text = a.label; setTextColor(ink); textSize = 16f; setPadding(dpi(14f), 0, 0, 0) })
+                setOnClickListener { store.addCustom(a.label.toString(), Catalog.encode(this@HomeActivity, a)); build(); showSlots() }
+            })
+        }
+        openOverlay(column(title("Add your own app"), scrolled(list), button("Back") { showSlots() }))
     }
 
     private fun pickApp(slot: Slot) {
