@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""kioskctl - drive the Kiosk launcher on a tablet over adb, with no screen needed.
+
+Every command talks to the real app (its CtlReceiver), so the result is what the tablet does.
+Commands that change something need the exit code: --code 1234, or KIOSK_CODE, or --code - (read stdin).
+
+Examples:
+  kioskctl status --json
+  kioskctl assign canva com.canva.editor/.MainActivity --code 1234
+  kioskctl release --out ./dist --base-url http://192.168.1.5:8080/
+"""
+import argparse, hashlib, json, os, re, shutil, subprocess, sys
+
+PKG = "com.bigbahar.kiosklauncher"
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+ADB = shutil.which("adb") or os.path.expanduser("~/dev/android-sdk/platform-tools/adb")
+
+def die(msg, code=1):
+    print(f"kioskctl: {msg}", file=sys.stderr); sys.exit(code)
+
+def adb(args, serial=None, check=True):
+    cmd = [ADB] + (["-s", serial] if serial else []) + args
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        die((r.stderr or r.stdout).strip() or "adb failed")
+    return r.stdout
+
+def ctl(a, cmd, **extra):
+    code = getattr(a, "code", None)
+    if code == "-": code = sys.stdin.readline().strip()
+    code = code or os.environ.get("KIOSK_CODE")
+    args = ["shell", "am", "broadcast", "-n", f"{PKG}/.CtlReceiver", "--es", "cmd", cmd]
+    if code: args += ["--es", "code", code]
+    for k, v in extra.items():
+        if isinstance(v, bool): args += ["--ez", k, "true" if v else "false"]
+        else: args += ["--es", k, str(v)]
+    out = adb(args, a.serial)
+    m = re.search(r'data="(.*)"', out, re.S)
+    if not m: die("no answer from the app (is it installed? run: kioskctl install)")
+    res = json.loads(m.group(1).replace('\\"', '"')) if m.group(1).startswith("{\\") else json.loads(m.group(1))
+    if not res.get("ok"): die(res.get("error", "failed"))
+    return res
+
+def show(a, res, text):
+    if a.json: print(json.dumps(res, indent=2, ensure_ascii=False))
+    else: print(text(res))
+
+def cmd_status(a):
+    r = ctl(a, "status")
+    show(a, r, lambda r: f"version {r['version']} ({r['versionCode']})\nexit code set: {r['codeSet']}\nauto update: {r['autoUpdate']}\nupdate url: {r['updateUrl'] or '-'}\nupdate: {r['updateNote'] or '-'}\nmissing apps: {', '.join(r['missing']) or 'none'}")
+def cmd_apps(a):
+    r = ctl(a, "apps")
+    show(a, r, lambda r: "\n".join(f"{x['slot']:16} {x['app'] or 'MISSING'}" for x in r["apps"]))
+def cmd_installed(a):
+    r = ctl(a, "installed", **({"code": a.code} if a.code else {}))
+    show(a, r, lambda r: "\n".join(f"{x['label']:32} {x['component']}" for x in r["installed"]))
+def cmd_set_code(a):
+    new = a.new
+    if new == "-": new = sys.stdin.readline().strip()
+    r = ctl(a, "set-code", new=new); show(a, r, lambda r: "exit code changed")
+def cmd_assign(a):
+    r = ctl(a, "assign", slot=a.slot, app=a.component); show(a, r, lambda r: f"{a.slot} -> {a.component}")
+def cmd_unassign(a):
+    r = ctl(a, "unassign", slot=a.slot); show(a, r, lambda r: f"{a.slot} back to automatic")
+def cmd_set_update_url(a):
+    r = ctl(a, "set-update-url", url=a.url); show(a, r, lambda r: "update address saved")
+def cmd_auto_update(a):
+    r = ctl(a, "auto-update", on=(a.state == "on")); show(a, r, lambda r: f"auto update {a.state}")
+def cmd_check_update(a):
+    r = ctl(a, "install-update" if a.install else "check-update"); show(a, r, lambda r: r["note"])
+
+def build_apk():
+    env = dict(os.environ); env.setdefault("JAVA_HOME", os.path.expanduser("~/dev/jdk-17.0.20.1+1"))
+    p = subprocess.run([os.path.join(ROOT, "gradlew"), "assembleDebug", "-q"], cwd=ROOT, env=env, capture_output=True, text=True)
+    if p.returncode: die("build failed:\n" + p.stdout[-2000:] + p.stderr[-2000:])
+    return os.path.join(ROOT, "app/build/outputs/apk/debug/app-debug.apk")
+
+def cmd_build(a):
+    apk = build_apk(); show(a, {"ok": True, "apk": apk}, lambda r: apk)
+def cmd_install(a):
+    apk = a.apk or build_apk(); adb(["install", "-r", apk], a.serial)
+    adb(["shell", "cmd", "package", "set-home-activity", f"{PKG}/.HomeActivity"], a.serial, check=False)
+    show(a, {"ok": True, "installed": apk}, lambda r: f"installed {apk}")
+def cmd_release(a):
+    """Build, then write kiosk.apk + update.json into --out; serve that folder at --base-url so tablets can update."""
+    apk = build_apk(); os.makedirs(a.out, exist_ok=True)
+    gradle = open(os.path.join(ROOT, "app/build.gradle.kts")).read()
+    code = int(re.search(r"versionCode = (\d+)", gradle).group(1)); name = re.search(r'versionName = "([^"]+)"', gradle).group(1)
+    dst = os.path.join(a.out, "kiosk.apk"); shutil.copy(apk, dst)
+    m = {"versionCode": code, "versionName": name, "apk": "kiosk.apk", "sha256": hashlib.sha256(open(dst, "rb").read()).hexdigest()}
+    json.dump(m, open(os.path.join(a.out, "update.json"), "w"), indent=2)
+    res = {"ok": True, "out": a.out, "manifest": m, "update_url": (a.base_url.rstrip("/") + "/update.json") if a.base_url else None}
+    show(a, res, lambda r: f"wrote {a.out}/update.json for {name} ({code})" + (f"\nset on tablet: kioskctl set-update-url {r['update_url']}" if r["update_url"] else ""))
+def cmd_open(a):
+    adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial); show(a, {"ok": True}, lambda r: "opened")
+
+def main():
+    p = argparse.ArgumentParser(prog="kioskctl", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--serial", "-s", help="adb device serial (needed when several devices are connected)")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.add_argument("--code", help="exit code for commands that change things ('-' reads stdin)")
+    sub = p.add_subparsers(dest="c", required=True)
+    def add(n, f, h, ex, *args):
+        s = sub.add_parser(n, help=h, description=h + "\n\nExample:\n  " + ex, formatter_class=argparse.RawDescriptionHelpFormatter)
+        s.add_argument("--json", action="store_true", default=argparse.SUPPRESS); s.add_argument("--serial", "-s", default=argparse.SUPPRESS); s.add_argument("--code", default=argparse.SUPPRESS)
+        for x in args: s.add_argument(*x[0], **x[1])
+        s.set_defaults(f=f)
+    add("status", cmd_status, "Version, update state, missing apps (no code needed)", "kioskctl status --json")
+    add("apps", cmd_apps, "Which installed app fills each home screen place (no code needed)", "kioskctl apps")
+    add("installed", cmd_installed, "All launchable apps on the tablet with their component names", "kioskctl installed --code 1234")
+    add("set-code", cmd_set_code, "Set or change the exit code (4-8 digits). First time needs no --code", "kioskctl set-code 4821 --code 1234", (["new"], {}))
+    add("assign", cmd_assign, "Pin a place to a specific app (component as shown by 'installed')", "kioskctl assign canva com.canva.editor/.MainActivity --code 1234", (["slot"], {}), (["component"], {}))
+    add("unassign", cmd_unassign, "Return a place to automatic matching", "kioskctl unassign canva --code 1234", (["slot"], {}))
+    add("set-update-url", cmd_set_update_url, "Where the app looks for update.json", "kioskctl set-update-url http://192.168.1.5:8080/update.json --code 1234", (["url"], {}))
+    add("auto-update", cmd_auto_update, "Turn automatic updating on or off", "kioskctl auto-update on --code 1234", (["state"], {"choices": ["on", "off"]}))
+    add("check-update", cmd_check_update, "Check for an update (--install to apply it)", "kioskctl check-update --install --code 1234", (["--install"], {"action": "store_true"}))
+    add("build", cmd_build, "Build the APK", "kioskctl build")
+    add("install", cmd_install, "Install the APK on the tablet and make it the home app", "kioskctl install -s emulator-5554", (["--apk"], {}))
+    add("release", cmd_release, "Build and write kiosk.apk + update.json for the update server", "kioskctl release --out ./dist --base-url http://192.168.1.5:8080/", (["--out"], {"required": True}), (["--base-url"], {}))
+    add("open", cmd_open, "Bring the launcher to the front", "kioskctl open")
+    a = p.parse_args(); a.f(a)
+
+if __name__ == "__main__":
+    main()
