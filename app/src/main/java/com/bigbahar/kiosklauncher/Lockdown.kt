@@ -27,7 +27,7 @@ object Lockdown {
         if (!active(c)) return false
         return try {
             val d = dpm(c); val a = admin(c)
-            val pkgs = (Catalog.installed(c).map { it.applicationInfo.packageName } + c.packageName).distinct()
+            val pkgs = (Catalog.installed(c).map { it.applicationInfo.packageName } + c.packageName + "com.android.settings").distinct()
             d.setLockTaskPackages(a, pkgs.toTypedArray())
             if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(a, DevicePolicyManager.LOCK_TASK_FEATURE_HOME)
             val home = IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT) }

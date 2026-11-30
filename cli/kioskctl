@@ -105,6 +105,9 @@ def cmd_lockdown(a):
     if "Success" not in out: die("could not become Device Owner: " + out.strip() + "\nThe tablet must have no Google/Samsung accounts and no other device owner; remove the accounts or factory reset, then retry.")
     adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial)
     show(a, {"ok": True, "lockdown": True}, lambda r: "lock-down on: recents, notifications and gestures are blocked while the Kiosk is the home screen")
+def cmd_set_info(a):
+    ex = {k: v for k, v in (("user", a.user), ("tenant", a.tenant)) if v is not None}
+    r = ctl(a, "set-info", **ex); show(a, r, lambda r: "exit card info updated")
 def cmd_open(a):
     adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial); show(a, {"ok": True}, lambda r: "opened")
 
@@ -135,6 +138,7 @@ def main():
     add("release", cmd_release, "Build and write kiosk.apk + update.json for the update server", "kioskctl release --out ./dist --base-url http://192.168.1.5:8080/", (["--out"], {"required": True}), (["--base-url"], {}))
     add("leave", cmd_leave, "Same as entering the exit code on the tablet: stop being the home app until opened again", "kioskctl leave --code 1234")
     add("lockdown", cmd_lockdown, "Block recents, notification shade and gestures. 'on' makes the app Device Owner (one time, needs a tablet with no accounts); 'off' needs --code", "kioskctl lockdown on", (["state"], {"choices": ["on", "off"]}))
+    add("set-info", cmd_set_info, "User ID and Tenant ID shown on the Exit Kiosk card", "kioskctl set-info --user Ofek97 --tenant mdm.jotit.io --code 1234", (["--user"], {}), (["--tenant"], {}))
     add("open", cmd_open, "Bring the launcher to the front", "kioskctl open")
     a = p.parse_args(); a.f(a)
 

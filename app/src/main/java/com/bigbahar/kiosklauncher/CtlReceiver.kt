@@ -59,6 +59,7 @@ class CtlReceiver : BroadcastReceiver() {
                 if (!Regex("\\d{4,8}").matches(n)) return err("code must be 4 to 8 digits")
                 s.setCode(n)
             }
+            "set-info" -> { i.getStringExtra("user")?.let { s.userId = it }; i.getStringExtra("tenant")?.let { s.tenantId = it } }
             "leave" -> s.released = true
             "lockdown-off" -> Lockdown.remove(ctx)
             "set-update-url" -> s.updateUrl = i.getStringExtra("url") ?: ""

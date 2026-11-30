@@ -56,6 +56,14 @@ class Store(ctx: Context) {
         get() = p.getBoolean("released", false)
         set(v) = p.edit().putBoolean("released", v).apply()
 
+    /** Shown on the exit card. Empty user id = taken from the device name; the tenant has a default. */
+    var userId: String
+        get() = p.getString("userId", "")!!
+        set(v) = p.edit().putString("userId", v).apply()
+    var tenantId: String
+        get() = p.getString("tenantId", "mdm.jotit.io")!!
+        set(v) = p.edit().putString("tenantId", v).apply()
+
     // ---- app slot overrides: slot id -> "component|userSerial"
     fun overrides(): Map<String, String> {
         val o = JSONObject(p.getString("overrides", "{}")!!)

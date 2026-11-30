@@ -158,3 +158,30 @@ class Toggle(c: Context, on: Boolean, private val change: (Boolean) -> Unit) : V
         cv.drawCircle(if (on) w - h * 0.5f else h * 0.5f, h / 2f, h * 0.34f, p)
     }
 }
+
+/** Blue round icon with a white line drawing, for the system-settings list. */
+class GlyphIcon(ctx: Context, private val kind: String) : View(ctx) {
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E5BD8.toInt() }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    override fun onDraw(c: Canvas) {
+        val s = minOf(width, height).toFloat(); val r = s / 2
+        c.drawCircle(width / 2f, height / 2f, r, bg)
+        c.save(); c.translate(width / 2f, height / 2f); c.scale(s, s)   // glyph space: -0.5..0.5
+        ink.strokeWidth = 0.055f
+        fun poly(vararg p: Float, close: Boolean = true, paint: Paint = ink) {
+            val path = Path(); path.moveTo(p[0], p[1]); for (i in 2 until p.size step 2) path.lineTo(p[i], p[i + 1]); if (close) path.close(); c.drawPath(path, paint)
+        }
+        when (kind) {
+            "wifi" -> { for (k in 1..3) { val q = 0.11f * k + 0.02f; c.drawArc(RectF(-q, 0.1f - q, q, 0.1f + q), 225f, 90f, false, ink) }; c.drawCircle(0f, 0.17f, 0.035f, fill) }
+            "bluetooth" -> poly(-0.16f, -0.17f, 0.17f, 0.17f, 0f, 0.31f, 0f, -0.31f, 0.17f, -0.17f, -0.16f, 0.17f, close = false)
+            "flight" -> poly(0f, -0.3f, 0.05f, -0.1f, 0.3f, 0.05f, 0.3f, 0.12f, 0.05f, 0.04f, 0.04f, 0.2f, 0.12f, 0.27f, 0.12f, 0.31f, 0f, 0.28f, -0.12f, 0.31f, -0.12f, 0.27f, -0.04f, 0.2f, -0.05f, 0.04f, -0.3f, 0.12f, -0.3f, 0.05f, -0.05f, -0.1f, paint = fill)
+            "rotate" -> { c.drawArc(RectF(-0.2f, -0.2f, 0.2f, 0.2f), 40f, 270f, false, ink); poly(0.17f, -0.2f, 0.27f, -0.08f, 0.1f, -0.06f, paint = fill) }
+            "display" -> { c.drawRoundRect(RectF(-0.14f, -0.25f, 0.14f, 0.25f), 0.04f, 0.04f, ink); c.drawRect(RectF(-0.06f, -0.13f, 0.06f, 0.03f), fill) }
+            "eye" -> { c.drawCircle(-0.12f, 0.02f, 0.1f, ink); c.drawCircle(0.12f, 0.02f, 0.1f, ink); poly(-0.02f, 0f, 0.02f, 0f, close = false) }
+            "lock" -> { c.drawRoundRect(RectF(-0.14f, -0.02f, 0.14f, 0.23f), 0.03f, 0.03f, fill); c.drawArc(RectF(-0.09f, -0.24f, 0.09f, 0.04f), 180f, 180f, false, ink); poly(-0.09f, -0.1f, -0.09f, -0.02f, close = false); poly(0.09f, -0.1f, 0.09f, -0.02f, close = false) }
+            "sound" -> { poly(-0.22f, -0.07f, -0.12f, -0.07f, 0f, -0.18f, 0f, 0.18f, -0.12f, 0.07f, -0.22f, 0.07f, paint = fill); c.drawArc(RectF(-0.06f, -0.12f, 0.12f, 0.12f), -50f, 100f, false, ink); c.drawArc(RectF(-0.06f, -0.2f, 0.2f, 0.2f), -50f, 100f, false, ink) }
+        }
+        c.restore()
+    }
+}

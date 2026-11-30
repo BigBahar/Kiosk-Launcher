@@ -203,11 +203,11 @@ class HomeActivity : Activity() {
         }
         openOverlay(column(
             title("Kiosk"), divider(),
-            row("Settings", "View") { gate("Settings") { showSettings() } }, 
-            row("Support", "View") { showText("Support", "Need help or a change? Ask whoever set up this tablet. Apps, the exit code and updates can be changed from Settings with the code.") },
+            row("Settings", "View") { gate("Settings") { showSettings() } },
+            row("Support", "View") { showText("Support", "Need help or a change? Ask whoever set up this tablet.") },
             row("Open source", "View") { showText("Open source", "This launcher is built on the Android platform and AndroidX Core (Apache License 2.0). Nothing else is bundled.") },
             divider(),
-            row("Version", if (canUpdate) "Install" else null, status) { if (canUpdate) installNow() },
+            row("Version", if (canUpdate) "Install" else null, status) { if (canUpdate) installNow() }.apply { setOnLongClickListener { gate("Kiosk setup") { showAdmin() }; true } },
             row("Installed date", null, date) {},
             button("Done") { closeOverlay() }
         ))
@@ -232,7 +232,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun keypad(titleText: String, hint: String, cancellable: Boolean, back: () -> Unit, submit: (String) -> String?) {
+    private fun keypad(titleText: String, hint: String, cancellable: Boolean, back: () -> Unit, extra: List<View> = emptyList(), submit: (String) -> String?) {
         val entry = StringBuilder()
         val shown = TextView(this).apply { textSize = 26f; setTextColor(ink); gravity = Gravity.CENTER; letterSpacing = 0.3f; minHeight = dpi(44f) }
         val msg = TextView(this).apply { textSize = 14f; setTextColor(0xFFB3261E.toInt()); gravity = Gravity.CENTER; minHeight = dpi(22f) }
@@ -265,12 +265,13 @@ class HomeActivity : Activity() {
         }
         refresh()
         val parts = mutableListOf<View>(title(titleText), note(hint), shown, msg, grid)
+        parts.addAll(extra)
         if (cancellable) parts.add(button("Cancel") { back() })
         openOverlay(column(*parts.toTypedArray()))
     }
 
     private fun askNewCode(forced: Boolean) {
-        keypad("Choose an exit code", "4 to 8 digits. Only you should know it.", cancellable = !forced, back = { showSettings() }) { first ->
+        keypad("Choose an exit code", "4 to 8 digits. Only you should know it.", cancellable = !forced, back = { showAdmin() }) { first ->
             keypad("Repeat the code", "Enter it once more", cancellable = false, back = {}) { second ->
                 if (first != second) "Codes differ. Start again" .also { ui.post { askNewCode(forced) } }
                 else { store.setCode(first); toast("Exit code saved. To unlock later, tap 5 times within 2 seconds in the top-right corner"); closeOverlay(); requestHome(); null }
@@ -279,11 +280,46 @@ class HomeActivity : Activity() {
         }
     }
 
-    // ------------------------------------------------------------------ settings
+    // ------------------------------------------------------------------ device settings (after the code)
     private fun showSettings() {
+        fun g(name: String, def: Int = 0) = try { Settings.Global.getInt(contentResolver, name, def) } catch (_: Exception) { def }
+        fun onOff(b: Boolean) = if (b) "On" else "Off"
+        val rot = try { Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) } catch (_: Exception) { 1 }
+        val items = listOf(
+            Triple("wifi" to "Wi-Fi", onOff(g("wifi_on") != 0), Settings.ACTION_WIFI_SETTINGS),
+            Triple("bluetooth" to "Bluetooth", onOff(g("bluetooth_on") != 0), Settings.ACTION_BLUETOOTH_SETTINGS),
+            Triple("flight" to "Flight mode", onOff(g("airplane_mode_on") != 0), Settings.ACTION_AIRPLANE_MODE_SETTINGS),
+            Triple("rotate" to "Auto-rotate", onOff(rot != 0), Settings.ACTION_DISPLAY_SETTINGS),
+            Triple("display" to "Display", "", Settings.ACTION_DISPLAY_SETTINGS),
+            Triple("eye" to "Eye comfort shield", "", Settings.ACTION_DISPLAY_SETTINGS),
+            Triple("lock" to "Screen lock", "", Settings.ACTION_SECURITY_SETTINGS),
+            Triple("sound" to "Sound", "", Settings.ACTION_SOUND_SETTINGS)
+        )
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        items.forEach { (id, state, action) ->
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(9f), 0, dpi(9f)); isClickable = true
+                contentDescription = id.second
+                addView(GlyphIcon(context, id.first), LinearLayout.LayoutParams(dpi(38f), dpi(38f)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply { text = id.second; setTextColor(ink); textSize = 16f })
+                    if (state.isNotEmpty()) addView(TextView(context).apply { text = state; setTextColor(blue); textSize = 13f })
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(14f) })
+                addView(TextView(context).apply { text = "›"; setTextColor(sub); textSize = 24f })
+                setOnClickListener {
+                    try { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { toast("Could not open ${id.second}") }
+                }
+            })
+        }
+        openOverlay(column(title("Settings"), divider(), scrolled(list), divider(), button("Done") { closeOverlay() }))
+    }
+
+    // ------------------------------------------------------------------ kiosk setup (hidden: hold Version, then the code)
+    private fun showAdmin() {
         val update = TextView(this).apply { text = store.updateNote.ifEmpty { "Not checked yet" }; setTextColor(sub); textSize = 13f }
         openOverlay(column(
-            title("Settings"), divider(),
+            title("Kiosk setup"), divider(),
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(10f), 0, dpi(10f))
                 addView(TextView(context).apply { text = "Update automatically"; setTextColor(ink); textSize = 16f }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -291,7 +327,7 @@ class HomeActivity : Activity() {
             },
             row("Check for updates now", "Check", store.updateNote.ifEmpty { "Version ${Updater.installedName(this)}" }) {
                 toast("Checking…")
-                Thread { val r = Updater.check(this, store, install = store.autoUpdate); ui.post { toast(r.note); showSettings() } }.start()
+                Thread { val r = Updater.check(this, store, install = store.autoUpdate); ui.post { toast(r.note); showAdmin() } }.start()
             },
             row("Apps on the home screen", "Edit") { showSlots() },
             row("Block recents and gestures", if (Lockdown.active(this)) "On" else "Off", if (Lockdown.active(this)) "Recents, notifications and gestures are blocked" else "Needs one-time setup from a computer: kioskctl lockdown") { toast(if (Lockdown.active(this)) "Lock-down is on" else "Run: kioskctl lockdown (see README)") },
@@ -309,7 +345,7 @@ class HomeActivity : Activity() {
                 list.addView(row(r.slot.label, "Remove", r.info?.label?.toString() ?: "Not installed") { store.removeCustom(r.slot.id); build(); showSlots() })
             else list.addView(row(r.slot.label, "Pick", r.info?.label?.toString() ?: "Not found") { pickApp(r.slot) })
         }
-        openOverlay(column(title("Apps"), note("Add your own apps, or tap Pick to choose which installed app fills a place."), scrolled(list), button("Back") { showSettings() }))
+        openOverlay(column(title("Apps"), note("Add your own apps, or tap Pick to choose which installed app fills a place."), scrolled(list), button("Back") { showAdmin() }))
     }
 
     private fun addApp() {
@@ -372,7 +408,14 @@ class HomeActivity : Activity() {
     }
 
     private fun showExitPad() {
-        keypad("Unlock", "Enter your code", cancellable = true, back = { closeOverlay() }) { code ->
+        val name = Settings.Global.getString(contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+        fun info(k: String, v: String) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, dpi(6f), 0, dpi(2f))
+            addView(TextView(context).apply { text = k; setTextColor(ink); textSize = 14f })
+            addView(TextView(context).apply { text = v; setTextColor(sub); textSize = 12f })
+        }
+        val extra = listOf(divider(), info("User ID", store.userId.ifEmpty { name.substringBefore('_') }), info("Device name", name), info("IMEI", "-"), info("Tenant ID", store.tenantId))
+        keypad("Exit Kiosk", "Enter the code provided by your IT admin", cancellable = true, back = { closeOverlay() }, extra = extra) { code ->
             when (val a = store.tryCode(code)) {
                 is Store.Attempt.Ok -> { exitKiosk(); null }
                 is Store.Attempt.Bad -> "Wrong code"

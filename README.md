@@ -15,6 +15,7 @@ Press Home, choose **Kiosk** and **Always**. On first open it asks you to choose
   A slot with no app stays as a dimmed placeholder. Your own apps: Settings → Apps on the home screen → Add your own app (or `kioskctl add-app`); they fill the empty places, then new pages. Settings → Apps on the home screen → Pick fixes any wrong or missing one.
 - Settings and the unlock pad ask for the code. 5 wrong tries lock the keypad for 30 s, doubling each further round.
   The code is stored only as a salted PBKDF2 hash.
+- The "i" card: Settings (code) opens shortcuts to Wi-Fi, Bluetooth, Flight mode, Auto-rotate, Display, Eye comfort, Screen lock and Sound. **Kiosk setup** (add your own apps, updates, exit code) is hidden: press and hold **Version** on the card, then enter the code.
 - To leave: tap 5 times within 2 seconds in the top-right corner (nothing on screen hints at it) and enter the code. The tablet's normal launcher then takes over, and the Kiosk stays out of the way until you open its icon again.
 - Back is disabled. **Recents (the app switcher), the notification shade and gestures** can only be blocked by Android when the app is
   Device Owner. One time, from a computer with the tablet on adb: `kioskctl lockdown on`
