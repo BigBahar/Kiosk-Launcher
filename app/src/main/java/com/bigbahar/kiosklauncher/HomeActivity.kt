@@ -204,7 +204,7 @@ class HomeActivity : Activity() {
         }
         openOverlay(column(
             title("Kiosk"), divider(),
-            row("Settings", "View") { gate("Settings") { showSettings() } },
+            row("Settings", "View") { showSettings() },
             row("Support", "View") { showText("Support", "Need help or a change? Ask whoever set up this tablet.") },
             row("Open source", "View") { showText("Open source", "This launcher is built on the Android platform and AndroidX Core (Apache License 2.0). Nothing else is bundled.") },
             divider(),
