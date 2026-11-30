@@ -30,8 +30,10 @@ object Lockdown {
             val pkgs = (Catalog.installed(c).map { it.applicationInfo.packageName } + c.packageName + "com.android.settings").distinct()
             d.setLockTaskPackages(a, pkgs.toTypedArray())
             if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(a, DevicePolicyManager.LOCK_TASK_FEATURE_HOME)
-            val home = IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT) }
-            d.addPersistentPreferredActivity(a, home, ComponentName(c, HomeActivity::class.java))
+            // drop any "One UI is home" pin left by the last exit before pinning ourselves again
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).let { q -> c.packageManager.queryIntentActivities(q, android.content.pm.PackageManager.MATCH_ALL) }
+                .map { it.activityInfo.packageName }.filter { it != c.packageName }.distinct().forEach { d.clearPackagePersistentPreferredActivities(a, it) }
+            d.addPersistentPreferredActivity(a, homeFilter(), ComponentName(c, HomeActivity::class.java))
             true
         } catch (_: Exception) { false }
     }
@@ -43,10 +45,17 @@ object Lockdown {
         } catch (_: Exception) {}
     }
 
-    /** The exit code was entered: give the tablet back to its own launcher. */
-    fun release(act: Activity) {
+    private fun homeFilter() = IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT) }
+
+    /** The exit code was entered: unlock and make the tablet's own launcher the default home again. */
+    fun release(act: Activity, systemHome: ComponentName?) {
         try { act.stopLockTask() } catch (_: Exception) {}
-        if (active(act)) try { dpm(act).clearPackagePersistentPreferredActivities(admin(act), act.packageName) } catch (_: Exception) {}
+        if (!active(act)) return
+        try {
+            val d = dpm(act); val a = admin(act)
+            d.clearPackagePersistentPreferredActivities(a, act.packageName)
+            if (systemHome != null) d.addPersistentPreferredActivity(a, homeFilter(), systemHome)
+        } catch (_: Exception) {}
     }
 
     /** Give up Device Owner altogether (used by `kioskctl lockdown off`). */

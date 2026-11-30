@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -437,23 +438,33 @@ class HomeActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-    /** Hand the screen to the tablet's normal launcher. */
-    private fun forwardHome() {
+    /** The tablet's own launcher (One UI Home), never this app. */
+    private fun systemHome(): ActivityInfo? {
         val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val others = packageManager.queryIntentActivities(q, PackageManager.MATCH_ALL).map { it.activityInfo }
+        return packageManager.queryIntentActivities(q, PackageManager.MATCH_ALL).map { it.activityInfo }
             .filter { it.packageName != packageName }
-            .sortedBy { if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 1 }
+            .minByOrNull { if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 1 }
+    }
+
+    /** Hand the screen to the tablet's normal launcher and, where Android allows, give back the default-home setting. */
+    private fun forwardHome() {
+        val t = systemHome()
         try {
-            val t = others.firstOrNull()
-            if (t != null) startActivity(Intent(q).setComponent(ComponentName(t.packageName, t.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            else startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (t != null) startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(ComponentName(t.packageName, t.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Without Device Owner an app cannot change the default home itself: open Android's picker so it is one tap on "One UI Home".
+            if (t == null || (!Lockdown.active(this) && heldHome()))
+                startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {}
     }
+
+    private fun heldHome(): Boolean = try {
+        Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+    } catch (_: Exception) { false }
 
     /** Correct code: stop interrupting until the app is opened again. */
     private fun exitKiosk() {
         store.released = true
-        Lockdown.release(this)
+        Lockdown.release(this, systemHome()?.let { ComponentName(it.packageName, it.name) })
         closeOverlay()
         forwardHome()
         finish()

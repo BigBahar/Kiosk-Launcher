@@ -16,7 +16,7 @@ Press Home, choose **Kiosk** and **Always**. On first open it asks you to choose
 - Settings and the unlock pad ask for the code. 5 wrong tries lock the keypad for 30 s, doubling each further round.
   The code is stored only as a salted PBKDF2 hash.
 - The "i" card: Settings (code) opens shortcuts to Wi-Fi, Bluetooth, Flight mode, Auto-rotate, Display, Eye comfort, Screen lock and Sound. **Kiosk setup** (add your own apps, updates, exit code) is hidden: press and hold **Version** on the card, then enter the code.
-- To leave: tap 5 times within 2 seconds in the top-right corner (nothing on screen hints at it) and enter the code. The tablet's normal launcher then takes over, and the Kiosk stays out of the way until you open its icon again.
+- To leave: tap 5 times within 2 seconds in the top-right corner (nothing on screen hints at it) and enter the code. The tablet's normal launcher (One UI Home) then takes over and Android's "Default home app" page opens so you can tap One UI Home (an app cannot reset that itself; with the Device Owner lock-down it is switched back automatically), and the Kiosk stays out of the way until you open its icon again.
 - Back is disabled. **Recents (the app switcher), the notification shade and gestures** can only be blocked by Android when the app is
   Device Owner. One time, from a computer with the tablet on adb: `kioskctl lockdown on`
   (needs a tablet with no Google/Samsung account signed in, or a factory reset first). After that the app keeps itself in lock-task
