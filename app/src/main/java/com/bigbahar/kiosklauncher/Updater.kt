@@ -92,10 +92,12 @@ object Updater {
     }
 
     fun schedule(ctx: Context) {
-        val js = ctx.getSystemService(JobScheduler::class.java)
-        if (js.getPendingJob(77) != null) return
-        js.schedule(JobInfo.Builder(77, ComponentName(ctx, UpdateJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(6 * 3600_000L).setPersisted(true).build())
+        try {
+            val js = ctx.getSystemService(JobScheduler::class.java)
+            if (js.getPendingJob(77) != null) return
+            js.schedule(JobInfo.Builder(77, ComponentName(ctx, UpdateJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(6 * 3600_000L).setPersisted(true).build())
+        } catch (_: Exception) {} // never let background scheduling crash the app
     }
 }
 
