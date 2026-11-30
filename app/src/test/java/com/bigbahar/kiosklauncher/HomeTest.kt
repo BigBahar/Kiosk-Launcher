@@ -55,10 +55,19 @@ class HomeTest {
         val root = a.window.decorView
         root.measure(View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, 2560, 1600)
-        repeat(4) { tap(a, 960f, 1200f, 100L * it) }
+        repeat(4) { tap(a, 2500f, 40f, 100L * it) }
         assertFalse(texts(root).contains("Unlock"))
-        tap(a, 960f, 1200f, 500)
+        tap(a, 2500f, 40f, 500)
         assertTrue(texts(root).contains("Unlock"))
+    }
+    @Test fun tapsAwayFromTheCornerDoNothing() {
+        Store(RuntimeEnvironment.getApplication()).setCode("4821")
+        val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
+        val root = a.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 2560, 1600)
+        repeat(6) { tap(a, 960f, 1200f, 100L * it) }
+        assertFalse(texts(root).contains("Unlock"))
     }
     @Test fun slowTapsDoNotShowCodePad() {
         Store(RuntimeEnvironment.getApplication()).setCode("4821")
@@ -66,7 +75,7 @@ class HomeTest {
         val root = a.window.decorView
         root.measure(View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, 2560, 1600)
-        repeat(5) { tap(a, 960f, 1200f, 1000L * it); Thread.sleep(1000) }
+        repeat(5) { tap(a, 2500f, 40f, 1000L * it); Thread.sleep(1000) }
         assertFalse(texts(root).contains("Unlock"))
     }
 }

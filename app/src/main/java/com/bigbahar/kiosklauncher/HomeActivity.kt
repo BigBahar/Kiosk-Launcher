@@ -108,7 +108,7 @@ class HomeActivity : Activity() {
         pages.removeAllViews()
         val layout = Catalog.layout(store)
         layout.forEachIndexed { pi, slots ->
-            val g = GridPage(this).apply { padTop = insetTop + dpi(12f); padBottom = insetBottom + dpi(64f) }
+            val g = GridPage(this).apply { padTop = cornerH(); padBottom = insetBottom + dpi(64f) }
             for (s in slots) {
                 val r = s?.let { res[it.id] }
                 g.addView(if (r == null) View(this) else AppCell(this, r.slot.label, r).apply {
@@ -273,7 +273,7 @@ class HomeActivity : Activity() {
         keypad("Choose an exit code", "4 to 8 digits. Only you should know it.", cancellable = !forced, back = { showSettings() }) { first ->
             keypad("Repeat the code", "Enter it once more", cancellable = false, back = {}) { second ->
                 if (first != second) "Codes differ. Start again" .also { ui.post { askNewCode(forced) } }
-                else { store.setCode(first); toast("Exit code saved. To unlock later, tap 5 times within 2 seconds on an empty spot"); closeOverlay(); requestHome(); null }
+                else { store.setCode(first); toast("Exit code saved. To unlock later, tap 5 times within 2 seconds in the top-right corner"); closeOverlay(); requestHome(); null }
             }
             null
         }
@@ -346,10 +346,13 @@ class HomeActivity : Activity() {
     private val taps = ArrayDeque<Long>()
     private var downEmpty = false; private var downX = 0f; private var downY = 0f
 
-    /** Five taps on an empty spot within two seconds bring up the code pad. Nothing on screen hints at it. */
+    /** The empty strip above the grid; its right end is the secret tap corner. */
+    private fun cornerH() = insetTop + dpi(48f)
+
+    /** Five taps in the top-right corner within two seconds bring up the code pad. Nothing on screen hints at it. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (overlay == null && store.codeSet) when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downEmpty = !clickableAt(root, e.rawX.toInt(), e.rawY.toInt()); downX = e.rawX; downY = e.rawY }
+            MotionEvent.ACTION_DOWN -> { downEmpty = e.rawX >= resources.displayMetrics.widthPixels - dp(120f) && e.rawY <= cornerH() && !clickableAt(root, e.rawX.toInt(), e.rawY.toInt()); downX = e.rawX; downY = e.rawY }
             MotionEvent.ACTION_UP -> if (downEmpty && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) < dp(24f)) {
                 val now = System.currentTimeMillis()
                 taps.addLast(now)
