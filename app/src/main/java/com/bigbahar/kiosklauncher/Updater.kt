@@ -76,7 +76,7 @@ object Updater {
 
     private fun start(ctx: Context, apk: File): String {
         if (!ctx.packageManager.canRequestPackageInstalls()) {
-            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (!Guard.locked(ctx)) ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return "Allow installs from this app once, then it updates by itself"
         }
         val pi = ctx.packageManager.packageInstaller

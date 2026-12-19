@@ -52,7 +52,7 @@ class SnapScroll(c: Context) : HorizontalScrollView(c) {
     private fun count() = ((getChildAt(0) as ViewGroup).childCount)
 
     fun snap(p: Int, smooth: Boolean = true) {
-        page = p.coerceIn(0, count() - 1)
+        page = p.coerceIn(0, (count() - 1).coerceAtLeast(0)) // Home can arrive before the pages exist
         if (smooth) smoothScrollTo(page * width, 0) else scrollTo(page * width, 0)
         onPage(page)
     }

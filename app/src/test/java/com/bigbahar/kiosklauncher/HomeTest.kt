@@ -49,6 +49,11 @@ class HomeTest {
             a.dispatchTouchEvent(e); e.recycle()
         }
     }
+    @org.junit.Before fun guardOn() {
+        val c = RuntimeEnvironment.getApplication()
+        android.provider.Settings.Secure.putString(c.contentResolver, "enabled_accessibility_services", Guard.component(c).flattenToString())
+        Guard.unlocked = false
+    }
     @Test fun fiveQuickTapsShowCodePad() {
         Store(RuntimeEnvironment.getApplication()).setCode("4821")
         val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
@@ -77,5 +82,36 @@ class HomeTest {
         root.layout(0, 0, 2560, 1600)
         repeat(5) { tap(a, 2500f, 40f, 1000L * it); Thread.sleep(1000) }
         assertFalse(texts(root).contains("Exit Kiosk"))
+    }
+    private fun find(v: View, d: String): View? {
+        if (v.contentDescription?.split(", ")?.first() == d) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i), d)?.let { return it }
+        return null
+    }
+    @Test fun settingsAndSetupAppearOnlyAfterTheCornerCode() {
+        Store(RuntimeEnvironment.getApplication()).setCode("4821")
+        val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
+        val root = a.window.decorView
+        find(root, "Not now")?.performClick()      // the one-time "turn on blocking" card
+        root.measure(View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 2560, 1600)
+        find(root, "Info")!!.performClick()
+        assertNull(find(root, "Settings")); assertFalse(find(root, "Version")!!.isLongClickable)
+        find(root, "Done")!!.performClick()
+        repeat(5) { tap(a, 2500f, 40f, 100L * it) }
+        for (k in listOf("4", "8", "2", "1")) find(root, k)!!.performClick()
+        assertFalse(Guard.unlocked)
+        find(root, "OK")!!.performClick()
+        assertTrue(Guard.unlocked)
+        assertNotNull(find(root, "Exit Kiosk")); assertNotNull(find(root, "Kiosk setup"))
+        find(root, "Settings")!!.performClick()
+        assertTrue(Guard.unlocked)
+        find(root, "Back")!!.performClick(); find(root, "Lock again")!!.performClick()
+        assertFalse(Guard.unlocked)
+    }
+    @Test fun guardBlocksSettingsAndTheSystemLauncherOnly() {
+        val l = setOf("com.sec.android.app.launcher")
+        for (p in listOf("com.android.settings", "com.android.settings.intelligence", "com.sec.android.app.launcher")) assertTrue(p, Guard.blocked(p, l))
+        for (p in listOf("com.bigbahar.kiosklauncher", "com.canva.editor", "com.google.android.permissioncontroller")) assertFalse(p, Guard.blocked(p, l))
     }
 }

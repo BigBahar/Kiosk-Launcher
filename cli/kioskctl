@@ -48,7 +48,7 @@ def show(a, res, text):
 
 def cmd_status(a):
     r = ctl(a, "status")
-    show(a, r, lambda r: f"version {r['version']} ({r['versionCode']})\nrecents/gestures blocked: {r['lockdown']}\nexit code set: {r['codeSet']}\nauto update: {r['autoUpdate']}\nupdate url: {r['updateUrl'] or '-'}\nupdate: {r['updateNote'] or '-'}\nmissing apps: {', '.join(r['missing']) or 'none'}")
+    show(a, r, lambda r: f"version {r['version']} ({r['versionCode']})\nblocking on: {r['guard'] or r['lockdown']} (locked now: {r['locked']}, by: {r['lockdownBy'] if r['lockdown'] else 'accessibility' if r['guard'] else 'nothing'})\nexit code set: {r['codeSet']}\nauto update: {r['autoUpdate']}\nupdate url: {r['updateUrl'] or '-'}\nupdate: {r['updateNote'] or '-'}\nmissing apps: {', '.join(r['missing']) or 'none'}")
 def cmd_apps(a):
     r = ctl(a, "apps")
     show(a, r, lambda r: "\n".join(f"{x['slot']:16} {x['app'] or 'MISSING'}" for x in r["apps"]))
@@ -98,9 +98,20 @@ def cmd_release(a):
     show(a, res, lambda r: f"wrote {a.out}/update.json for {name} ({code})" + (f"\nset on tablet: kioskctl set-update-url {r['update_url']}" if r["update_url"] else ""))
 def cmd_leave(a):
     r = ctl(a, "leave"); show(a, r, lambda r: "kiosk released until the app is opened again")
+def cmd_guard(a):
+    if a.state == "off":
+        r = ctl(a, "guard-off"); return show(a, r, lambda r: "blocking off")
+    svc = f"{PKG}/{PKG}.Guard"; key = "enabled_accessibility_services"
+    on = [x for x in adb(["shell", "settings", "get", "secure", key], a.serial).strip().split(":") if x and x != "null"]
+    if svc not in on: adb(["shell", "settings", "put", "secure", key, ":".join(on + [svc])], a.serial)
+    adb(["shell", "settings", "put", "secure", "accessibility_enabled", "1"], a.serial)
+    show(a, {"ok": True, "guard": True}, lambda r: "blocking on: notifications, quick panel, recents and Settings close while the Kiosk is the home screen")
 def cmd_lockdown(a):
     if a.state == "off":
-        r = ctl(a, "lockdown-off"); return show(a, r, lambda r: "lock-down removed (the app is no longer Device Owner)")
+        r = ctl(a, "lockdown-off"); return show(a, r, lambda r: "lock-down removed")
+    by = ctl(a, "status")["lockdownBy"]
+    if by == "dhizuku-not-allowed": die("Dhizuku is this tablet's Device Owner. Open the Kiosk on the tablet, tap Use Dhizuku and allow it once.")
+    if by != "none": return show(a, {"ok": True, "lockdown": True, "by": by}, lambda r: f"lock-down already on, by {by}")
     out = adb(["shell", "dpm", "set-device-owner", f"{PKG}/.AdminReceiver"], a.serial, check=False)
     if "Success" not in out: die("could not become Device Owner: " + out.strip() + "\nThe tablet must have no Google/Samsung accounts and no other device owner; remove the accounts or factory reset, then retry.")
     adb(["shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], a.serial)
@@ -137,6 +148,7 @@ def main():
     add("install", cmd_install, "Install the APK on the tablet and make it the home app", "kioskctl install -s emulator-5554", (["--apk"], {}))
     add("release", cmd_release, "Build and write kiosk.apk + update.json for the update server", "kioskctl release --out ./dist --base-url http://192.168.1.5:8080/", (["--out"], {"required": True}), (["--base-url"], {}))
     add("leave", cmd_leave, "Same as entering the exit code on the tablet: stop being the home app until opened again", "kioskctl leave --code 1234")
+    add("guard", cmd_guard, "Close notifications, quick panel, recents and Settings while the Kiosk is the home screen. Works on a tablet with accounts. 'off' needs --code", "kioskctl guard on", (["state"], {"choices": ["on", "off"]}))
     add("lockdown", cmd_lockdown, "Block recents, notification shade and gestures. 'on' makes the app Device Owner (one time, needs a tablet with no accounts); 'off' needs --code", "kioskctl lockdown on", (["state"], {"choices": ["on", "off"]}))
     add("set-info", cmd_set_info, "User ID and Tenant ID shown on the Exit Kiosk card", "kioskctl set-info --user Ofek97 --tenant mdm.jotit.io --code 1234", (["--user"], {}), (["--tenant"], {}))
     add("open", cmd_open, "Bring the launcher to the front", "kioskctl open")

@@ -25,6 +25,8 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import androidx.core.view.ViewCompat
+import com.rosan.dhizuku.api.Dhizuku
+import com.rosan.dhizuku.api.DhizukuRequestPermissionListener
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.text.SimpleDateFormat
@@ -48,6 +50,7 @@ class HomeActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         store = Store(this)
+        Guard.unlocked = false
         val fromHomeButton = intent.hasCategory(Intent.CATEGORY_HOME)
         if (!fromHomeButton) store.released = false          // opened from its own icon: take over again
         if (fromHomeButton && store.released) { forwardHome(); finish(); return }
@@ -83,7 +86,7 @@ class HomeActivity : Activity() {
         build()
         lock()
         val crash = java.io.File(filesDir, "crash.txt")
-        if (crash.exists()) showCrash(crash) else if (!store.codeSet) askNewCode(forced = true) else requestHome()
+        if (crash.exists()) showCrash(crash) else if (!store.codeSet) askNewCode(forced = true) else { requestHome(); askGuard() }
         // Look for an update when the home screen opens, at most once an hour.
         if (store.autoUpdate && System.currentTimeMillis() - store.lastCheck > 3_600_000L)
             Thread { Updater.check(this, store, install = true) }.start()
@@ -101,7 +104,10 @@ class HomeActivity : Activity() {
     @Deprecated("Back is disabled: this is the home screen")
     override fun onBackPressed() { if (overlay != null && store.codeSet) closeOverlay() }
 
-    private fun lock() = Lockdown.start(this)
+    private fun lock() { if (!store.released) Lockdown.start(this) }
+
+    /** Android refuses to lock before the window has focus, so onResume alone can miss. */
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) lock() }
 
     // ------------------------------------------------------------------ home screen
     private fun build() {
@@ -144,7 +150,7 @@ class HomeActivity : Activity() {
 
     // ------------------------------------------------------------------ cards
     private fun openOverlay(content: View) {
-        closeOverlay()
+        removeOverlay()
         val o = FrameLayout(this).apply {
             setBackgroundColor(0x99000000.toInt()); isClickable = true; alpha = 0f
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -162,7 +168,10 @@ class HomeActivity : Activity() {
         overlay = o
     }
 
-    private fun closeOverlay() { overlay?.let { root.removeView(it) }; overlay = null }
+    private fun removeOverlay() { overlay?.let { root.removeView(it) }; overlay = null }
+
+    /** Back to the home screen, locked again. */
+    private fun closeOverlay() { removeOverlay(); if (Guard.unlocked) { Guard.unlocked = false; Lockdown.apply(this) } }
 
     private fun title(t: String) = TextView(this).apply { text = t; setTextColor(ink); textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dpi(8f)) }
     private fun divider() = View(this).apply { setBackgroundColor(rule) }.also { it.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 2) }
@@ -171,7 +180,7 @@ class HomeActivity : Activity() {
     private fun row(name: String, action: String?, subtitle: String? = null, onClick: () -> Unit): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dpi(13f), 0, dpi(13f)); isClickable = true; setOnClickListener { onClick() }
-        contentDescription = name
+        contentDescription = listOfNotNull(name, subtitle, action).joinToString(", ")
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply { text = name; setTextColor(ink); textSize = 16f })
@@ -204,11 +213,10 @@ class HomeActivity : Activity() {
         }
         openOverlay(column(
             title("Kiosk"), divider(),
-            row("Settings", "View") { showSettings() },
             row("Support", "View") { showText("Support", "Need help or a change? Ask whoever set up this tablet.") },
             row("Open source", "View") { showText("Open source", "This launcher is built on the Android platform and AndroidX Core (Apache License 2.0). Nothing else is bundled.") },
             divider(),
-            row("Version", if (canUpdate) "Install" else null, status) { if (canUpdate) installNow() }.apply { setOnLongClickListener { gate("Kiosk setup") { showAdmin() }; true } },
+            row("Version", if (canUpdate) "Install" else null, status) { if (canUpdate) installNow() },
             row("Installed date", null, date) {},
             button("Done") { closeOverlay() }
         ))
@@ -222,17 +230,6 @@ class HomeActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ code entry
-    /** Asks for the exit code; runs [then] if right. */
-    private fun gate(name: String, then: () -> Unit) {
-        keypad(name, "Enter your code", cancellable = true, back = { showInfo() }) { code ->
-            when (val a = store.tryCode(code)) {
-                is Store.Attempt.Ok -> { then(); null }
-                is Store.Attempt.Bad -> "Wrong code"
-                is Store.Attempt.Locked -> "Too many tries. Wait ${a.ms / 1000 + 1} s"
-            }
-        }
-    }
-
     private fun keypad(titleText: String, hint: String, cancellable: Boolean, back: () -> Unit, extra: List<View> = emptyList(), submit: (String) -> String?) {
         val entry = StringBuilder()
         val shown = TextView(this).apply { textSize = 26f; setTextColor(ink); gravity = Gravity.CENTER; letterSpacing = 0.3f; minHeight = dpi(44f) }
@@ -275,11 +272,68 @@ class HomeActivity : Activity() {
         keypad("Choose an exit code", "4 to 8 digits. Only you should know it.", cancellable = !forced, back = { showAdmin() }) { first ->
             keypad("Repeat the code", "Enter it once more", cancellable = false, back = {}) { second ->
                 if (first != second) "Codes differ. Start again" .also { ui.post { askNewCode(forced) } }
-                else { store.setCode(first); toast("Exit code saved. To unlock later, tap 5 times within 2 seconds in the top-right corner"); closeOverlay(); requestHome(); null }
+                else { store.setCode(first); toast("Exit code saved. To unlock later, tap 5 times within 2 seconds in the top-right corner"); closeOverlay(); requestHome(); askGuard(); null }
             }
             null
         }
     }
+
+    // ------------------------------------------------------------------ after the code
+    private fun showUnlocked() {
+        Guard.unlocked = true
+        Lockdown.apply(this)
+        openOverlay(column(
+            title("Unlocked"), divider(),
+            row("Exit Kiosk", "Exit", "Go back to the tablet's normal home screen") { exitKiosk() },
+            row("Settings", "View", "Wi-Fi, Bluetooth, display and sound") { showSettings() },
+            row("Kiosk setup", "View", "Apps, updates, blocking and the exit code") { showAdmin() },
+            divider(),
+            button("Lock again") { closeOverlay() }
+        ))
+    }
+
+    private var askedGuard = false
+
+    /** Blocking needs one switch in Accessibility that only a person (or adb) can turn on. Ask once per start. */
+    private fun askGuard() {
+        if (askedGuard || Guard.enabled(this) || Lockdown.active(this)) return
+        askedGuard = true
+        showGuardHelp("Not now") { closeOverlay() }
+    }
+
+    private fun showGuardHelp(cancel: String = "Back", back: () -> Unit) {
+        if (Lockdown.dhizukuReady(this)) openOverlay(column(
+            title("Turn on blocking"),
+            note("Dhizuku is on this tablet. Allow the Kiosk in it once, and notifications, the quick panel, recent apps and Settings stay closed until you enter the code."),
+            divider(),
+            row("Use Dhizuku", "Allow") { askDhizuku(back) },
+            button(cancel) { back() }
+        )) else showAccessibilityHelp(cancel, back)
+    }
+
+    private fun askDhizuku(back: () -> Unit) {
+        try {
+            Dhizuku.requestPermission(object : DhizukuRequestPermissionListener() {
+                override fun onRequestPermission(grantResult: Int) {
+                    ui.post {
+                        if (grantResult != PackageManager.PERMISSION_GRANTED) toast("Dhizuku did not allow it")
+                        else { lock(); if (Lockdown.active(this@HomeActivity)) { toast("Blocking is on"); back() } else showGuardHelp(back = back) }
+                    }
+                }
+            })
+        } catch (_: Exception) { toast("Dhizuku did not answer") }
+    }
+
+    private fun showAccessibilityHelp(cancel: String, back: () -> Unit) = openOverlay(column(
+        title("Turn on blocking"),
+        note("Notifications, the quick panel, recent apps and Settings stay open to everyone until you turn this on once.\n\n1. Tap Open Accessibility\n2. Tap Installed apps, then Kiosk\n3. Turn it on and allow it\n\nIf the switch is grey: open App info below, tap ⋮, then Allow restricted settings, and try again."),
+        divider(),
+        row("Open Accessibility", "Open") { openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+        row("App info", "Open") { openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) },
+        button(cancel) { back() }
+    ))
+
+    private fun openSettings(i: Intent) { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { toast("Could not open Settings") } }
 
     // ------------------------------------------------------------------ device settings (after the code)
     private fun showSettings() {
@@ -300,7 +354,7 @@ class HomeActivity : Activity() {
         items.forEach { (id, state, action) ->
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(9f), 0, dpi(9f)); isClickable = true
-                contentDescription = id.second
+                contentDescription = listOf(id.second, state).filter { it.isNotEmpty() }.joinToString(", ")
                 addView(GlyphIcon(context, id.first), LinearLayout.LayoutParams(dpi(38f), dpi(38f)))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -313,10 +367,10 @@ class HomeActivity : Activity() {
                 }
             })
         }
-        openOverlay(column(title("Settings"), divider(), scrolled(list), divider(), button("Done") { closeOverlay() }))
+        openOverlay(column(title("Settings"), divider(), scrolled(list), divider(), button("Back") { showUnlocked() }))
     }
 
-    // ------------------------------------------------------------------ kiosk setup (hidden: hold Version, then the code)
+    // ------------------------------------------------------------------ kiosk setup (after the code)
     private fun showAdmin() {
         val update = TextView(this).apply { text = store.updateNote.ifEmpty { "Not checked yet" }; setTextColor(sub); textSize = 13f }
         openOverlay(column(
@@ -331,9 +385,11 @@ class HomeActivity : Activity() {
                 Thread { val r = Updater.check(this, store, install = store.autoUpdate); ui.post { toast(r.note); showAdmin() } }.start()
             },
             row("Apps on the home screen", "Edit") { showSlots() },
-            row("Block recents and gestures", if (Lockdown.active(this)) "On" else "Off", if (Lockdown.active(this)) "Recents, notifications and gestures are blocked" else "Needs one-time setup from a computer: kioskctl lockdown") { toast(if (Lockdown.active(this)) "Lock-down is on" else "Run: kioskctl lockdown (see README)") },
+            if (Lockdown.active(this)) row("Block notifications, recents and Settings", null, "On: they open only after the code") {}
+            else if (Guard.enabled(this)) row("Block notifications, recents and Settings", "On", "Through Accessibility: they can flash before closing") { showGuardHelp { showAdmin() } }
+            else row("Block notifications, recents and Settings", "Turn on", "Off: anyone can open them") { showGuardHelp { showAdmin() } },
             row("Change exit code", "Change") { askNewCode(forced = false) },
-            button("Back") { showInfo() }
+            button("Back") { showUnlocked() }
         ))
     }
 
@@ -418,7 +474,7 @@ class HomeActivity : Activity() {
         val extra = listOf(divider(), info("User ID", store.userId.ifEmpty { name.substringBefore('_') }), info("Device name", name), info("IMEI", "-"), info("Tenant ID", store.tenantId))
         keypad("Exit Kiosk", "Enter the code provided by your IT admin", cancellable = true, back = { closeOverlay() }, extra = extra) { code ->
             when (val a = store.tryCode(code)) {
-                is Store.Attempt.Ok -> { exitKiosk(); null }
+                is Store.Attempt.Ok -> { showUnlocked(); null }
                 is Store.Attempt.Bad -> "Wrong code"
                 is Store.Attempt.Locked -> "Too many tries. Wait ${a.ms / 1000 + 1} s"
             }
@@ -464,6 +520,7 @@ class HomeActivity : Activity() {
     /** Correct code: stop interrupting until the app is opened again. */
     private fun exitKiosk() {
         store.released = true
+        Guard.unlocked = false // first, or closing the menu would lock the tablet again
         Lockdown.release(this, systemHome()?.let { ComponentName(it.packageName, it.name) })
         closeOverlay()
         forwardHome()

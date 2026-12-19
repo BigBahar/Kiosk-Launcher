@@ -1,0 +1,3 @@
+<resources>
+    <string name="guard_description">Closes notifications, the quick panel, recent apps and Settings while the Kiosk is the home screen. Android lets it see the screen, but it only checks which app is open. It saves and sends nothing.</string>
+</resources>
