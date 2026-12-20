@@ -4,8 +4,8 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -98,13 +98,23 @@ class HomeActivity : Activity() {
         if (i.hasCategory(Intent.CATEGORY_HOME)) {
             if (store.released) { forwardHome(); finish(); return }
             closeOverlay(); scroll.snap(0)
-        } else { store.released = false; askedRole = false; requestHome() }
+        } else { store.released = false; askedRole = false; rootTried = false; requestHome() }
     }
 
     @Deprecated("Back is disabled: this is the home screen")
     override fun onBackPressed() { if (overlay != null && store.codeSet) closeOverlay() }
 
-    private fun lock() { if (!store.released) Lockdown.start(this) }
+    private fun lock() {
+        if (store.released) return
+        Lockdown.start(this)
+        if (store.useRoot && store.codeSet && !Lockdown.active(this)) Root.io.execute {
+            if (!store.released && store.useRoot) Root.lock(applicationContext)
+            ui.post { rootTried = true; if (!isFinishing) requestHome() }
+        }
+    }
+
+    /** Root makes this the home app without a dialog, so ask only after it had its chance. */
+    private var rootTried = false
 
     /** Android refuses to lock before the window has focus, so onResume alone can miss. */
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) lock() }
@@ -296,19 +306,43 @@ class HomeActivity : Activity() {
 
     /** Blocking needs one switch in Accessibility that only a person (or adb) can turn on. Ask once per start. */
     private fun askGuard() {
-        if (askedGuard || Guard.enabled(this) || Lockdown.active(this)) return
+        if (askedGuard || Guard.enabled(this) || store.useRoot || Lockdown.active(this)) return
         askedGuard = true
         showGuardHelp("Not now") { closeOverlay() }
     }
 
     private fun showGuardHelp(cancel: String = "Back", back: () -> Unit) {
-        if (Lockdown.dhizukuReady(this)) openOverlay(column(
-            title("Turn on blocking"),
-            note("Dhizuku is on this tablet. Allow the Kiosk in it once, and notifications, the quick panel, recent apps and Settings stay closed until you enter the code."),
-            divider(),
-            row("Use Dhizuku", "Allow") { askDhizuku(back) },
-            button(cancel) { back() }
-        )) else showAccessibilityHelp(cancel, back)
+        val ways = mutableListOf<View>(title(if (store.useRoot || Guard.enabled(this)) "Blocking" else "Turn on blocking"), note("Keeps notifications, the quick panel, recent apps and Settings closed until you enter the code. One of these is enough."), divider())
+        if (Lockdown.dhizukuReady(this)) ways += row("Dhizuku", "Allow", "Best when it is on the tablet") { askDhizuku(back) }
+        ways += if (store.useRoot) row("Root", "Turn off", if (Root.active) "On" else "Off: no root right now. The Kiosk tries again by itself") { stopRoot(back) }
+            else row("Root", "Turn on", "For a rooted tablet (KernelSU, Magisk, APatch). Temporary root works too") { askRoot(back) }
+        ways += row("Accessibility", "Show steps", "No root needed. Things can flash before closing") { showAccessibilityHelp { showGuardHelp(cancel, back) } }
+        ways += button(cancel) { back() }
+        openOverlay(column(*ways.toTypedArray()))
+    }
+
+    private var askingRoot = false
+
+    private fun askRoot(back: () -> Unit) {
+        if (askingRoot) return toast("Still waiting for the root app")
+        askingRoot = true; toast("Asking for root…")
+        Root.io.execute {
+            val ok = Root.lock(applicationContext, force = true)
+            if (ok) store.useRoot = true
+            ui.post {
+                askingRoot = false
+                if (ok) { toast("Blocking is on"); back() }
+                else Toast.makeText(this, "No root. Allow Kiosk in the KernelSU, Magisk or APatch app, then try again", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun stopRoot(back: () -> Unit) {
+        store.useRoot = false
+        Root.io.execute {
+            val ok = Root.release(null)
+            ui.post { toast(if (ok) "Root is off" + (if (Guard.enabled(this)) ". Accessibility still blocks" else "") else "Root is gone. Restart the tablet to finish"); back() }
+        }
     }
 
     private fun askDhizuku(back: () -> Unit) {
@@ -324,13 +358,13 @@ class HomeActivity : Activity() {
         } catch (_: Exception) { toast("Dhizuku did not answer") }
     }
 
-    private fun showAccessibilityHelp(cancel: String, back: () -> Unit) = openOverlay(column(
-        title("Turn on blocking"),
-        note("Notifications, the quick panel, recent apps and Settings stay open to everyone until you turn this on once.\n\n1. Tap Open Accessibility\n2. Tap Installed apps, then Kiosk\n3. Turn it on and allow it\n\nIf the switch is grey: open App info below, tap ⋮, then Allow restricted settings, and try again."),
+    private fun showAccessibilityHelp(back: () -> Unit) = openOverlay(column(
+        title("Accessibility"),
+        note("1. Tap Open Accessibility\n2. Tap Installed apps, then Kiosk\n3. Turn it on and allow it\n\nIf the switch is grey: open App info below, tap ⋮, then Allow restricted settings, and try again."),
         divider(),
         row("Open Accessibility", "Open") { openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
         row("App info", "Open") { openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) },
-        button(cancel) { back() }
+        button("Back") { back() }
     ))
 
     private fun openSettings(i: Intent) { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { toast("Could not open Settings") } }
@@ -386,6 +420,7 @@ class HomeActivity : Activity() {
             },
             row("Apps on the home screen", "Edit") { showSlots() },
             if (Lockdown.active(this)) row("Block notifications, recents and Settings", null, "On: they open only after the code") {}
+            else if (Root.active) row("Block notifications, recents and Settings", "On", "Through root") { showGuardHelp { showAdmin() } }
             else if (Guard.enabled(this)) row("Block notifications, recents and Settings", "On", "Through Accessibility: they can flash before closing") { showGuardHelp { showAdmin() } }
             else row("Block notifications, recents and Settings", "Turn on", "Off: anyone can open them") { showGuardHelp { showAdmin() } },
             row("Change exit code", "Change") { askNewCode(forced = false) },
@@ -483,7 +518,7 @@ class HomeActivity : Activity() {
 
     /** Ask Android to make this the home app (one system dialog, only when it is not already). */
     private fun requestHome() {
-        if (askedRole || store.released || !store.codeSet) return
+        if (askedRole || store.released || !store.codeSet || (store.useRoot && !rootTried && !Lockdown.active(this))) return
         askedRole = true
         try {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -494,21 +529,13 @@ class HomeActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-    /** The tablet's own launcher (One UI Home), never this app. */
-    private fun systemHome(): ActivityInfo? {
-        val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        return packageManager.queryIntentActivities(q, PackageManager.MATCH_ALL).map { it.activityInfo }
-            .filter { it.packageName != packageName }
-            .minByOrNull { if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 1 }
-    }
-
     /** Hand the screen to the tablet's normal launcher and, where Android allows, give back the default-home setting. */
-    private fun forwardHome() {
+    private fun forwardHome(givenBack: Boolean = false) {
         val t = systemHome()
         try {
-            if (t != null) startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(ComponentName(t.packageName, t.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (t != null) startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(t).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             // Without Device Owner an app cannot change the default home itself: open Android's picker so it is one tap on "One UI Home".
-            if (t == null || (!Lockdown.active(this) && heldHome()))
+            if (t == null || (!Lockdown.active(this) && !givenBack && heldHome()))
                 startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {}
     }
@@ -521,9 +548,20 @@ class HomeActivity : Activity() {
     private fun exitKiosk() {
         store.released = true
         Guard.unlocked = false // first, or closing the menu would lock the tablet again
-        Lockdown.release(this, systemHome()?.let { ComponentName(it.packageName, it.name) })
+        Lockdown.release(this, systemHome())
+        val byRoot = Root.active
+        if (store.useRoot) { val app = applicationContext; val home = systemHome(); Root.io.execute {
+            if (!Root.release(home) && byRoot) ui.post { Toast.makeText(app, "Root is gone. Restart the tablet to get notifications and recent apps back", Toast.LENGTH_LONG).show() }
+        } }
         closeOverlay()
-        forwardHome()
+        forwardHome(givenBack = byRoot)
         finish()
     }
 }
+
+/** The tablet's own launcher (One UI Home), never this app. */
+internal fun Context.systemHome(): ComponentName? =
+    packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL).map { it.activityInfo }
+        .filter { it.packageName != packageName }
+        .minByOrNull { if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 1 }
+        ?.let { ComponentName(it.packageName, it.name) }

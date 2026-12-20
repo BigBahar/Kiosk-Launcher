@@ -89,6 +89,7 @@ object Lockdown {
     /** The exit code was entered: unlock and make the tablet's own launcher the default home again. */
     fun release(c: Context, systemHome: ComponentName?) {
         try { (c as? Activity)?.stopLockTask() } catch (_: Exception) {}
+        dhizukuFailed = false // one failed call must not keep the tablet locked
         try {
             val o = owner(c) ?: return; val d = o.dpm; val a = o.admin
             d.setLockTaskPackages(a, emptyArray()) // stopLockTask frees only our own task; this frees the apps opened from the grid too

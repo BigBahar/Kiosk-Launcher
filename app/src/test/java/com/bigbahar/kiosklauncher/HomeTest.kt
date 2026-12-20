@@ -114,4 +114,14 @@ class HomeTest {
         for (p in listOf("com.android.settings", "com.android.settings.intelligence", "com.sec.android.app.launcher")) assertTrue(p, Guard.blocked(p, l))
         for (p in listOf("com.bigbahar.kiosklauncher", "com.canva.editor", "com.google.android.permissioncontroller")) assertFalse(p, Guard.blocked(p, l))
     }
+    @Test fun rootLocksReleasesAndRestsAfterAFailure() {
+        val c = RuntimeEnvironment.getApplication(); val ran = mutableListOf<String>(); var root = false
+        Root.su = { ran.add(it); root }
+        assertFalse(Root.lock(c)); assertFalse(Root.lock(c)); assertEquals(1, ran.size)
+        root = true
+        assertTrue(Root.lock(c, force = true)); assertTrue(Root.active)
+        assertTrue(ran.last().contains("send-disable-flag statusbar-expansion recents"))
+        assertTrue(Root.release(null)); assertFalse(Root.active)
+        assertTrue(ran.last().contains("send-disable-flag none"))
+    }
 }

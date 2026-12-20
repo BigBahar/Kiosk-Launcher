@@ -56,6 +56,11 @@ class Store(ctx: Context) {
         get() = p.getBoolean("released", false)
         set(v) = p.edit().putBoolean("released", v).apply()
 
+    /** The owner chose to block through root ([Root]). */
+    var useRoot: Boolean
+        get() = p.getBoolean("useRoot", false)
+        set(v) = p.edit().putBoolean("useRoot", v).apply()
+
     /** Shown on the exit card. Empty user id = taken from the device name; the tenant has a default. */
     var userId: String
         get() = p.getString("userId", "")!!

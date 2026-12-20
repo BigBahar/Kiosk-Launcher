@@ -43,7 +43,7 @@ class CtlReceiver : BroadcastReceiver() {
             "status" -> {
                 val resolved = Catalog.resolve(ctx, s)
                 r.put("version", Updater.installedName(ctx)).put("versionCode", Updater.installedCode(ctx))
-                    .put("lockdown", Lockdown.active(ctx)).put("lockdownBy", Lockdown.by(ctx)).put("guard", Guard.enabled(ctx)).put("locked", Guard.locked(ctx)).put("codeSet", s.codeSet).put("released", s.released).put("autoUpdate", s.autoUpdate).put("updateUrl", s.updateUrl)
+                    .put("lockdown", Lockdown.active(ctx)).put("lockdownBy", Lockdown.by(ctx)).put("root", Root.active).put("useRoot", s.useRoot).put("guard", Guard.enabled(ctx)).put("locked", Guard.locked(ctx)).put("codeSet", s.codeSet).put("released", s.released).put("autoUpdate", s.autoUpdate).put("updateUrl", s.updateUrl)
                     .put("latest", s.latestName).put("updateNote", s.updateNote).put("lastCheck", s.lastCheck)
                     .put("missing", JSONArray(resolved.filter { it.info == null }.map { it.slot.id }))
             }
@@ -60,7 +60,18 @@ class CtlReceiver : BroadcastReceiver() {
                 s.setCode(n)
             }
             "set-info" -> { i.getStringExtra("user")?.let { s.userId = it }; i.getStringExtra("tenant")?.let { s.tenantId = it } }
-            "leave" -> { s.released = true; Lockdown.release(ctx, null) }
+            "leave" -> {
+                s.released = true; Lockdown.release(ctx, null)
+                if (s.useRoot && !Root.await { Root.release(ctx.systemHome()) }) return err("released, but root is gone: restart the tablet to get notifications and recents back")
+            }
+            "root-on" -> {
+                if (!Root.await { if (s.released) Root.su("") else Root.lock(ctx, force = true) }) return err("no root: allow Kiosk in the KernelSU, Magisk or APatch app, then try again")
+                s.useRoot = true
+            }
+            "root-off" -> if (s.useRoot) {
+                s.useRoot = false
+                if (!Root.await { Root.release(null) }) return err("turned off, but root is gone: restart the tablet to get notifications and recents back")
+            }
             "guard-off" -> if (!Guard.turnOff()) return err("blocking is not running")
             "lockdown-off" -> Lockdown.remove(ctx)
             "set-update-url" -> s.updateUrl = i.getStringExtra("url") ?: ""
