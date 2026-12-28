@@ -61,7 +61,7 @@ class CtlReceiver : BroadcastReceiver() {
             }
             "set-info" -> { i.getStringExtra("user")?.let { s.userId = it }; i.getStringExtra("tenant")?.let { s.tenantId = it } }
             "leave" -> {
-                s.released = true; Lockdown.release(ctx, null)
+                s.released = true; Lockdown.release(ctx, ctx.systemHome())
                 if (s.useRoot && !Root.await { Root.release(ctx.systemHome()) }) return err("released, but root is gone: restart the tablet to get notifications and recents back")
             }
             "root-on" -> {

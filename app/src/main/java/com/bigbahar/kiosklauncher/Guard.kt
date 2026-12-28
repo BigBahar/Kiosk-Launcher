@@ -54,6 +54,8 @@ class Guard : AccessibilityService() {
 
     companion object {
         private const val SYSTEM_UI = "com.android.systemui"
+        /** Uri's own home screen, which takes over after the exit code. */
+        const val SLATE = "com.bigbahar.slate"
         private var live: Guard? = null
 
         /** The code was entered and the owner's menu is open. Never saved, so a restart locks again. */
@@ -75,9 +77,9 @@ class Guard : AccessibilityService() {
         private fun isHome(c: Context) =
             c.packageManager.resolveActivity(homeIntent(), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == c.packageName
 
-        /** Recents lives inside the tablet's own launcher (One UI Home). Android's fallback home is part of Settings. */
+        /** Recents lives inside the tablet's own launcher (One UI Home). Android's fallback home is part of Settings. Slate opens every app, so it is shut out too. */
         fun systemLaunchers(c: Context): Set<String> =
-            c.packageManager.queryIntentActivities(homeIntent(), PackageManager.MATCH_ALL or PackageManager.MATCH_SYSTEM_ONLY).map { it.activityInfo.packageName }.toSet() - c.packageName
+            c.packageManager.queryIntentActivities(homeIntent(), PackageManager.MATCH_ALL or PackageManager.MATCH_SYSTEM_ONLY).map { it.activityInfo.packageName }.toSet() + SLATE - c.packageName
 
         fun isSettings(pkg: String) = pkg.startsWith("com.android.settings") || pkg == "com.samsung.accessibility"
 

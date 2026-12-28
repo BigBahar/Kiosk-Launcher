@@ -534,7 +534,7 @@ class HomeActivity : Activity() {
         val t = systemHome()
         try {
             if (t != null) startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(t).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            // Without Device Owner an app cannot change the default home itself: open Android's picker so it is one tap on "One UI Home".
+            // Without Device Owner an app cannot change the default home itself: open Android's picker so it is one tap on the other home app.
             if (t == null || (!Lockdown.active(this) && !givenBack && heldHome()))
                 startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {}
@@ -559,9 +559,9 @@ class HomeActivity : Activity() {
     }
 }
 
-/** The tablet's own launcher (One UI Home), never this app. */
+/** The home screen to go back to: Slate when it is installed, otherwise the tablet's own launcher (One UI Home). Never this app. */
 internal fun Context.systemHome(): ComponentName? =
     packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL).map { it.activityInfo }
         .filter { it.packageName != packageName }
-        .minByOrNull { if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 1 }
+        .minByOrNull { if (it.packageName == Guard.SLATE) 0 else if (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) 1 else 2 }
         ?.let { ComponentName(it.packageName, it.name) }

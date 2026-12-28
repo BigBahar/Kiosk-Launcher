@@ -114,6 +114,23 @@ class HomeTest {
         for (p in listOf("com.android.settings", "com.android.settings.intelligence", "com.sec.android.app.launcher")) assertTrue(p, Guard.blocked(p, l))
         for (p in listOf("com.bigbahar.kiosklauncher", "com.canva.editor", "com.google.android.permissioncontroller")) assertFalse(p, Guard.blocked(p, l))
     }
+    private fun addHome(pkg: String, system: Boolean) {
+        val c = RuntimeEnvironment.getApplication()
+        val i = android.content.pm.ResolveInfo().apply { activityInfo = android.content.pm.ActivityInfo().apply {
+            packageName = pkg; name = "$pkg.Home"
+            applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg; if (system) flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM }
+        } }
+        @Suppress("DEPRECATION") org.robolectric.Shadows.shadowOf(c.packageManager)
+            .addResolveInfoForIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), i)
+    }
+    @Test fun exitGoesToSlateThenToTheSystemLauncher() {
+        val c = RuntimeEnvironment.getApplication()
+        addHome("other.launcher", false); addHome("com.sec.android.app.launcher", true)
+        assertEquals("com.sec.android.app.launcher", c.systemHome()!!.packageName)
+        addHome("com.bigbahar.slate", false)
+        assertEquals("com.bigbahar.slate", c.systemHome()!!.packageName)
+        assertTrue(Guard.blocked("com.bigbahar.slate", Guard.systemLaunchers(c)))
+    }
     @Test fun rootLocksReleasesAndRestsAfterAFailure() {
         val c = RuntimeEnvironment.getApplication(); val ran = mutableListOf<String>(); var root = false
         Root.su = { ran.add(it); root }
